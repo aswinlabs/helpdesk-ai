@@ -11,6 +11,17 @@ export interface RouteDeps {
 export function createRoutes({ config }: RouteDeps): Router {
   const router = Router();
 
+  router.get("/", (_req, res) => {
+    res.status(200).type("html").send("<!doctype html><html><body><h1>Helpdesk AI</h1><p>Skeleton server running.</p></body></html>");
+  });
+
+  router.get("/__ip", (req, res) => {
+    res.status(200).json({
+      ip: req.ip,
+      forwardedFor: req.headers["x-forwarded-for"] ?? null,
+    });
+  });
+
   router.use("/health", createHealthRouter(config));
   router.use("/auth", createAuthRouter(config));
 

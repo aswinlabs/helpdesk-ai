@@ -4,10 +4,13 @@ import { AppError } from "../lib/AppError.js";
 
 function getBodyParser4xxStatus(err: unknown): number | null {
   if (typeof err !== "object" || err === null) return null;
-  const record = err as { status?: unknown; statusCode?: unknown; type?: unknown };
+  const record = err as { status?: unknown; statusCode?: unknown; type?: unknown; code?: unknown };
   const status = typeof record.statusCode === "number" ? record.statusCode : record.status;
   if (typeof status === "number" && status >= 400 && status < 500 && "type" in record) {
     return status;
+  }
+  if (typeof record.code === "string" && record.code.startsWith("Z_")) {
+    return 400;
   }
   return null;
 }

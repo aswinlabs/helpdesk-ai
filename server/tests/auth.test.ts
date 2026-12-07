@@ -186,6 +186,22 @@ describe("Health & Auth P0", () => {
       .send('{"email":"a@b.com","password":"password123"}');
     expect(badCharset.status).toBe(415);
     expect(badCharset.headers["cache-control"]).toBe("no-store");
+
+    const compressedBody = await request(app)
+      .post("/auth/login")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "gzip")
+      .send("not-actually-gzipped");
+    expect(compressedBody.status).toBe(400);
+    expect(compressedBody.headers["cache-control"]).toBe("no-store");
+
+    const unsupportedEncoding = await request(app)
+      .post("/auth/login")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "unknown-enc")
+      .send('{"email":"a@b.com","password":"password123"}');
+    expect(unsupportedEncoding.status).toBe(415);
+    expect(unsupportedEncoding.headers["cache-control"]).toBe("no-store");
   });
 
   it("Timing equalization: unknown email and wrong password return identical 401 bodies and comparable timing", async () => {
