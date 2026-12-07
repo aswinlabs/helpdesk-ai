@@ -187,4 +187,51 @@ describe("Health & Auth P0", () => {
     expect(badCharset.status).toBe(415);
     expect(badCharset.headers["cache-control"]).toBe("no-store");
   });
+
+  it("Timing equalization: unknown email and wrong password return identical 401 bodies and comparable timing", async () => {
+    await request(app)
+      .post("/auth/signup")
+      .send({ email: "timing@example.com", password: "correct-password" });
+
+    // Warm up dummyHashPromise and connection before timing
+    const warmupWrong = await request(app)
+      .post("/auth/login")
+      .send({ email: "timing@example.com", password: "wrong-password" });
+    const warmupUnknown = await request(app)
+      .post("/auth/login")
+      .send({ email: "unknown-timing@example.com", password: "wrong-password" });
+
+    expect(warmupWrong.status).toBe(401);
+    expect(warmupUnknown.status).toBe(401);
+    expect(warmupUnknown.body).toEqual(warmupWrong.body);
+
+    const median = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+
+    const runs = 7;
+    const wrongTimes: number[] = [];
+    const unknownTimes: number[] = [];
+
+    for (let i = 0; i < runs; i++) {
+      const t0 = performance.now();
+      const res = await request(app)
+        .post("/auth/login")
+        .send({ email: "timing@example.com", password: "wrong-password" });
+      wrongTimes.push(performance.now() - t0);
+      expect(res.status).toBe(401);
+    }
+
+    for (let i = 0; i < runs; i++) {
+      const t0 = performance.now();
+      const res = await request(app)
+        .post("/auth/login")
+        .send({ email: "unknown-timing@example.com", password: "wrong-password" });
+      unknownTimes.push(performance.now() - t0);
+      expect(res.status).toBe(401);
+    }
+
+    expect(median(unknownTimes)).toBeGreaterThanOrEqual(median(wrongTimes) * 0.5);
+  });
 });

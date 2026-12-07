@@ -9,6 +9,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { User, type UserDoc } from "../models/User.js";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const DUMMY_PASSWORD = "dummy-password-not-a-real-credential";
 
 const authBodySchema = z.object({
   email: z.string().trim().max(254, "Email must be at most 254 characters").email("Valid email is required").toLowerCase(),
@@ -76,6 +77,8 @@ export function createAuthRouter(config: AppConfig): Router {
   const authLimit = config.NODE_ENV === "test" ? 100 : 10;
   const signupLimiter = createAuthLimiter(authLimit, false);
   const loginLimiter = createAuthLimiter(authLimit, true);
+  const dummyHashPromise = bcrypt.hash(DUMMY_PASSWORD, bcryptRounds);
+  dummyHashPromise.catch(() => {});
 
   router.post("/signup", signupLimiter, async (req, res, next) => {
     try {
@@ -104,6 +107,7 @@ export function createAuthRouter(config: AppConfig): Router {
       const user = await User.findOne({ email }).select("+passwordHash");
 
       if (!user) {
+        await bcrypt.compare(password, await dummyHashPromise);
         throw new AppError(401, "UNAUTHORIZED", "Invalid email or password");
       }
 
