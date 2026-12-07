@@ -8,7 +8,6 @@ import { AppError } from "../lib/AppError.js";
 import { requireAuth } from "../middleware/auth.js";
 import { User, type UserDoc } from "../models/User.js";
 
-const DEFAULT_DUMMY_HASH_12 = "$2b$12$kS9P7dXqqh80h7B7V0ibtOAOcx7dZbbP07cafyD.XsRUBRwICEQVC";
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 const authBodySchema = z.object({
@@ -73,17 +72,15 @@ function isDuplicateKeyError(err: unknown): boolean {
 export function createAuthRouter(config: AppConfig): Router {
   const router = Router();
   const cookieOpts = getCookieOptions(config);
-  const signupLimiter = createAuthLimiter(config.AUTH_RATE_LIMIT_MAX, false);
-  const loginLimiter = createAuthLimiter(config.AUTH_RATE_LIMIT_MAX, true);
-  const dummyHash =
-    config.BCRYPT_ROUNDS === 12
-      ? DEFAULT_DUMMY_HASH_12
-      : bcrypt.hashSync("timing-equalizer-placeholder", config.BCRYPT_ROUNDS);
+  const bcryptRounds = config.NODE_ENV === "test" ? 4 : 12;
+  const authLimit = config.NODE_ENV === "test" ? 100 : 10;
+  const signupLimiter = createAuthLimiter(authLimit, false);
+  const loginLimiter = createAuthLimiter(authLimit, true);
 
   router.post("/signup", signupLimiter, async (req, res, next) => {
     try {
       const { email, password } = authBodySchema.parse(req.body);
-      const passwordHash = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
+      const passwordHash = await bcrypt.hash(password, bcryptRounds);
 
       let user: UserDoc;
       try {
@@ -107,7 +104,6 @@ export function createAuthRouter(config: AppConfig): Router {
       const user = await User.findOne({ email }).select("+passwordHash");
 
       if (!user) {
-        await bcrypt.compare(password, dummyHash);
         throw new AppError(401, "UNAUTHORIZED", "Invalid email or password");
       }
 

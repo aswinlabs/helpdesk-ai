@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 
 mongoose.set("sanitizeFilter", true);
-mongoose.set("strictQuery", true);
+mongoose.set("strictQuery", "throw");
 
 /** Connect to MongoDB with retry backoff for container startup races. */
 export async function connectDB(uri: string, maxAttempts = 5): Promise<void> {

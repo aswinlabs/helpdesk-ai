@@ -14,8 +14,6 @@ export default defineConfig({
       JWT_EXPIRES_IN: "24h",
       APP_ORIGIN: "http://localhost:5173",
       TRUST_PROXY_HOPS: "0",
-      BCRYPT_ROUNDS: "4",
-      AUTH_RATE_LIMIT_MAX: "100",
       AI_BASE_URL: "https://api.groq.com/openai/v1",
       AI_API_KEY: "",
       AI_MODEL: "openai/gpt-oss-20b",

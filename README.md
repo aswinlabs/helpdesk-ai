@@ -57,7 +57,7 @@ helpdesk-ai/
    npm run dev
    ```
 
-The server listens on `http://localhost:3000` (or `process.env.PORT`).
+The server listens on `http://localhost:3000` (or `process.env.PORT`). Note: `dotenv/config` reads `.env` from the current working directory, so run `npm run dev` / `npm start` from `server/`.
 
 ### Build & Test
 
@@ -77,8 +77,12 @@ npm test
 | `POST` | `/auth/logout` | Clear auth cookie |
 | `GET` | `/auth/me` | Return authenticated user |
 
-## Implementation Notes
+## Deviations from plan
 
-- **Module format:** Uses ESM (`"type": "module"`, `NodeNext` resolution) with `.js` import specifiers.
-- **Password hashing:** Uses `bcryptjs` (pure JS, default cost 12) for zero native build dependencies in Docker.
-- **Origin check:** Mutation requests with an `Origin` header allow either the request `Host` or the configured `APP_ORIGIN` host (supporting Vite dev proxy + localhost/127.0.0.1).
+- **Folder layout:** `routes/`, `models/`, `lib/` instead of `modules/{auth,chat,usage,ai}`.
+- **Database names:** `helpdesk_dev` and `helpdesk_test` instead of `support` and `support_test`.
+- **Docker base image:** Alpine (`node:22-alpine`), because `bcryptjs` is pure JS and has no native build step.
+- **Module format:** ESM (`"type": "module"`, `NodeNext` resolution) with `.js` import specifiers instead of CommonJS.
+- **Password hashing & test tuning:** Uses `bcryptjs` (pure JS); `bcryptRounds` (`4` in test, `12` otherwise) and auth rate-limit max (`100` in test, `10` otherwise) are derived from `NODE_ENV` instead of extra env variables.
+- **Origin check:** Mutation requests with an `Origin` header allow either the request `Host` or the configured `APP_ORIGIN` host (supporting Vite dev proxy + `localhost`/`127.0.0.1`).
+- **Error handling:** Body-parser `4xx` errors (e.g., `415` on unsupported charset) are forwarded cleanly with their `4xx` status instead of `500`.

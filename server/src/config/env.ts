@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { z } from "zod";
 
 const DEV_JWT_SECRET = "dev-only-secret-change-me-at-least-32-chars";
@@ -48,9 +47,6 @@ const envSchema = z
         return protocol === "http:" || protocol === "https:";
       }, "APP_ORIGIN must use http or https"),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
-
-    BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
-    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 
     AI_BASE_URL: z.string().url().default("https://api.groq.com/openai/v1"),
     AI_API_KEY: z.string().optional().default(""),
@@ -102,13 +98,3 @@ export function parseEnv(raw: NodeJS.ProcessEnv = process.env): AppConfig {
   const jwtTtlMs = parseDurationMs(parsed.data.JWT_EXPIRES_IN);
   return Object.freeze({ ...parsed.data, JWT_TTL_MS: jwtTtlMs });
 }
-
-let loadedEnv: AppConfig;
-try {
-  loadedEnv = parseEnv();
-} catch (err) {
-  console.error(err instanceof Error ? err.message : "Invalid environment configuration");
-  process.exit(1);
-}
-
-export const env: AppConfig = loadedEnv;
