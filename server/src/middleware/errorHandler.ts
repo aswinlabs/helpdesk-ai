@@ -2,6 +2,16 @@ import type { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { AppError } from "../lib/AppError.js";
 
+function getBodyParser4xxStatus(err: unknown): number | null {
+  if (typeof err !== "object" || err === null) return null;
+  const record = err as { status?: unknown; statusCode?: unknown; type?: unknown };
+  const status = typeof record.statusCode === "number" ? record.statusCode : record.status;
+  if (typeof status === "number" && status >= 400 && status < 500 && "type" in record) {
+    return status;
+  }
+  return null;
+}
+
 /** Uniform JSON error handler that never leaks stack traces or secrets. */
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof AppError) {
@@ -22,24 +32,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
-  if (typeof err === "object" && err !== null && "type" in err && (err as { type?: unknown }).type === "entity.too.large") {
-    res.status(413).json({
-      error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is too large" },
-    });
-    return;
-  }
-
-  if (err instanceof SyntaxError && "status" in err && (err as { status?: number }).status === 400) {
-    res.status(400).json({
-      error: { code: "INVALID_JSON", message: "Malformed JSON request body" },
-    });
-    return;
-  }
-
-  if (typeof err === "object" && err !== null && "code" in err && (err as { code?: unknown }).code === 11000) {
-    res.status(409).json({
-      error: { code: "CONFLICT", message: "Resource already exists" },
-    });
+  const parserStatus = getBodyParser4xxStatus(err);
+  if (parserStatus !== null) {
+    const code = parserStatus === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_REQUEST";
+    const message = parserStatus === 413 ? "Request body is too large" : "Invalid or unsupported request body";
+    res.status(parserStatus).json({ error: { code, message } });
     return;
   }
 

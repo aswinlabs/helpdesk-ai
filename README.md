@@ -11,15 +11,25 @@ helpdesk-ai/
 │   │   ├── config/env.ts
 │   │   ├── db/connect.ts
 │   │   ├── lib/AppError.ts
-│   │   ├── middleware/errorHandler.ts
+│   │   ├── middleware/
+│   │   │   ├── auth.ts
+│   │   │   └── errorHandler.ts
+│   │   ├── models/User.ts
 │   │   ├── routes/
+│   │   │   ├── auth.ts
 │   │   │   ├── health.ts
 │   │   │   └── index.ts
 │   │   ├── app.ts
 │   │   └── server.ts
+│   ├── tests/
+│   │   ├── setup.ts
+│   │   └── auth.test.ts
 │   ├── .env.example
 │   ├── package.json
-│   └── tsconfig.json
+│   ├── tsconfig.json
+│   └── vitest.config.ts
+├── Dockerfile
+├── .dockerignore
 ├── docker-compose.yml
 ├── .gitignore
 └── README.md
@@ -49,16 +59,26 @@ helpdesk-ai/
 
 The server listens on `http://localhost:3000` (or `process.env.PORT`).
 
-### Build & Start
+### Build & Test
 
 ```bash
 cd server
 npm run build
-npm start
+npm test
 ```
 
 ## Endpoints
 
-| Method | Path | Response |
-| ------ | ---- | -------- |
-| `GET` | `/health` | `200 OK` `{ "status": "ok", "aiConfigured": false, "db": "connected" }` |
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| `GET` | `/health` | Health check (`{ status, aiConfigured, db }`) |
+| `POST` | `/auth/signup` | Create account and set `HttpOnly` JWT cookie |
+| `POST` | `/auth/login` | Authenticate and set `HttpOnly` JWT cookie |
+| `POST` | `/auth/logout` | Clear auth cookie |
+| `GET` | `/auth/me` | Return authenticated user |
+
+## Implementation Notes
+
+- **Module format:** Uses ESM (`"type": "module"`, `NodeNext` resolution) with `.js` import specifiers.
+- **Password hashing:** Uses `bcryptjs` (pure JS, default cost 12) for zero native build dependencies in Docker.
+- **Origin check:** Mutation requests with an `Origin` header allow either the request `Host` or the configured `APP_ORIGIN` host (supporting Vite dev proxy + localhost/127.0.0.1).
