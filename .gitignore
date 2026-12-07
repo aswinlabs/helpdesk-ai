@@ -17,3 +17,6 @@ npm-debug.log*
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Agent local memory
+.agents/
