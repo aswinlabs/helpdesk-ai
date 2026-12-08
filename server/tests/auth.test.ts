@@ -418,3 +418,51 @@ describe("Health & Auth P0", () => {
     for (const host of ["localhost", "127.0.0.1", "[::1]"]) expect(parse(`http://${host}:8080/v1`)).toBe(`http://${host}:8080/v1`);
   });
 });
+
+describe("Auth rate limit proxy IP verification", () => {
+  it("isolates rate-limit buckets per verified X-Real-Client-IP and ignores unverified headers", async () => {
+    const secret = "test-proxy-secret-value";
+    const proxyApp = createApp({
+      config: { ...testConfig, PROXY_CLIENT_IP_SECRET: secret },
+    });
+
+    const firstIp = await request(proxyApp)
+      .post("/auth/signup")
+      .set("X-Proxy-Secret", secret)
+      .set("X-Real-Client-IP", "203.0.113.10")
+      .send({})
+      .expect(400);
+    expect(firstIp.get("RateLimit-Remaining")).toBe("99");
+
+    const secondIp = await request(proxyApp)
+      .post("/auth/signup")
+      .set("X-Proxy-Secret", secret)
+      .set("X-Real-Client-IP", "2001:db8::1")
+      .send({})
+      .expect(400);
+    expect(secondIp.get("RateLimit-Remaining")).toBe("99");
+
+    const spoofedFirst = await request(proxyApp)
+      .post("/auth/signup")
+      .set("X-Proxy-Secret", "wrong-secret")
+      .set("X-Real-Client-IP", "198.51.100.1")
+      .send({})
+      .expect(400);
+    expect(spoofedFirst.get("RateLimit-Remaining")).toBe("99");
+
+    const spoofedSecond = await request(proxyApp)
+      .post("/auth/signup")
+      .set("X-Real-Client-IP", "198.51.100.2")
+      .send({})
+      .expect(400);
+    expect(spoofedSecond.get("RateLimit-Remaining")).toBe("98");
+
+    const invalidIp = await request(proxyApp)
+      .post("/auth/signup")
+      .set("X-Proxy-Secret", secret)
+      .set("X-Real-Client-IP", "not-an-ip")
+      .send({})
+      .expect(400);
+    expect(invalidIp.get("RateLimit-Remaining")).toBe("97");
+  });
+});

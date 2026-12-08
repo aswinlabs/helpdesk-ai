@@ -70,7 +70,7 @@ On phones the chat history opens as a slide-over sidebar.
 
 1. **Edge proxy and static client:** In production, a Cloudflare Worker (`client/worker.ts`) serves the built React SPA assets and proxies `/auth/*`, `/chat/*`, and `/health` requests to the Render Express API (`API_ORIGIN`). Locally, Nginx (`client/nginx.conf`) or Vite (`client/vite.config.ts`) performs the same proxy.
 2. **Pre-LLM guard:** Before calling the model, `detectPreLlmRefusal` intercepts obvious prompt-injection attempts and off-topic queries (math, trivia, coding, weather) without spending a provider call or daily quota.
-3. **Grounded response pipeline:** `getKnowledge` loads all `server/kb/*.md` files at startup (capped at 5,000 characters) and embeds them in the system prompt alongside up to 20 recent history messages (3,000-character budget). For structured outcomes (`answer`, `partial`, `abstain`, `refuse`, `handoff`, `greet`, `catalog`, `products`, `refund_help`, `refund_call`, `no_call`, `ticket_form`), the model alone chooses the outcome and `evidenceIds`, and the server prints only knowledge-base text, catalog cards, or fixed lines.
+3. **Grounded response pipeline:** `getKnowledge` loads all `server/kb/*.md` files at startup (capped at 5,000 characters) and embeds them in the system prompt alongside up to 20 recent history messages (3,000-character budget). Ordinary answers are model-written from the knowledge base (`renderGroundedReply` returns non-JSON replies as-is after prompt-leak and length checks), while JSON outcomes (`catalog`, `products`, `refund_help`, `refund_call`, `no_call`, `ticket_form`, plus legacy `answer`/`partial`/`abstain`/`refuse`/`handoff`/`greet`) are server-rendered as catalog cards, KB excerpts, or fixed lines.
 4. **Why Groq:** The project uses Groq (`https://api.groq.com/openai/v1` with `openai/gpt-oss-20b`) because the brief allows free-tier-compatible models and Groq provides an OpenAI-compatible `/chat/completions` endpoint with low latency.
 
 ### Conversation flows
@@ -162,6 +162,7 @@ Open `http://localhost:5173`. Vite proxies `/auth`, `/chat`, and `/health` to `h
 | `JWT_EXPIRES_IN` | `24h` | Token and cookie lifetime (`s`, `m`, `h`, `d`) |
 | `APP_ORIGIN` | `http://localhost:5173` | Canonical allowed `Origin` (HTTPS required in production except loopback) |
 | `TRUST_PROXY_HOPS` | `0` | Express `trust proxy` setting (`1` behind Nginx/Render) |
+| `PROXY_CLIENT_IP_SECRET` | *(empty)* | Shared secret authenticating `X-Real-Client-IP` from `client/worker.ts` |
 | `AI_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible API base URL (HTTPS, or loopback HTTP) |
 | `AI_API_KEY` | *(empty)* | Provider API key; blank returns `503 AI_NOT_CONFIGURED` on AI sends |
 | `AI_MODEL` | `openai/gpt-oss-20b` | Model identifier |
@@ -177,6 +178,7 @@ Open `http://localhost:5173`. Vite proxies `/auth`, `/chat`, and `/health` to `h
 | --- | --- | --- |
 | `API_PROXY_TARGET` | `http://localhost:3000` | Vite dev server proxy target (not exposed to browser) |
 | `API_ORIGIN` | *(Worker secret/var)* | Upstream Render API URL used by `client/worker.ts` |
+| `PROXY_CLIENT_IP_SECRET` | *(Worker secret)* | Optional shared secret forwarded as `X-Proxy-Secret` with `X-Real-Client-IP` |
 
 ## API
 
@@ -214,9 +216,9 @@ Authentication uses an `HttpOnly` cookie (`token`). When testing with `curl` or 
 
 ## Deployment
 
-- **API (Render):** Build from the root `Dockerfile` (`node:22-alpine`), set `NODE_ENV=production`, `TRUST_PROXY_HOPS=1`, `APP_ORIGIN=https://helpdesk-ai.aswin-001-official.workers.dev`, `MONGODB_URI`, `JWT_SECRET`, and `AI_API_KEY`.
+- **API (Render):** Build from the root `Dockerfile` (`node:22-alpine`), set `NODE_ENV=production`, `TRUST_PROXY_HOPS=1`, `APP_ORIGIN=https://helpdesk-ai.aswin-001-official.workers.dev`, `MONGODB_URI`, `JWT_SECRET`, `AI_API_KEY`, and `PROXY_CLIENT_IP_SECRET`.
 - **Database (MongoDB Atlas):** Provision a cluster with a database user scoped to the application database and an IP allowlist matching Render's outbound traffic.
-- **Frontend & Edge Proxy (Cloudflare Workers):** Build `client` (`npm run build`) and deploy with Wrangler (`client/wrangler.jsonc`), setting `API_ORIGIN` to the Render service URL.
+- **Frontend & Edge Proxy (Cloudflare Workers):** Build `client` (`npm run build`) and deploy with Wrangler (`npm run deploy` using `client/wrangler.jsonc`), setting `API_ORIGIN` to the Render service URL and `PROXY_CLIENT_IP_SECRET` to match Render.
 
 ## Testing
 

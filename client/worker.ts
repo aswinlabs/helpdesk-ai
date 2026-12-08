@@ -1,6 +1,7 @@
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> }
   API_ORIGIN?: string
+  PROXY_CLIENT_IP_SECRET?: string
 }
 
 const API_PATH_RE = /^\/(auth|chat|health)(\/|$)/
@@ -23,6 +24,15 @@ export default {
     const targetUrl = `${apiOrigin}${url.pathname}${url.search}`
     const headers = new Headers(request.headers)
     headers.delete('host')
+    headers.delete('x-real-client-ip')
+    headers.delete('x-proxy-secret')
+
+    const clientIp = request.headers.get('cf-connecting-ip')?.trim()
+    const proxySecret = env.PROXY_CLIENT_IP_SECRET?.trim()
+    if (clientIp && proxySecret) {
+      headers.set('x-real-client-ip', clientIp)
+      headers.set('x-proxy-secret', proxySecret)
+    }
 
     try {
       const upstream = await fetch(targetUrl, {
