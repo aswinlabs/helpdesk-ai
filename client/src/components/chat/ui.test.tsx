@@ -2,6 +2,7 @@ import { createRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import AuthForm from '../auth/AuthForm'
+import SessionSkeleton from '../SessionSkeleton'
 import Composer from './Composer'
 import MessageList from './MessageList'
 import Sidebar from './Sidebar'
@@ -175,5 +176,16 @@ describe('chat & auth UI accessibility and states', () => {
     expect(html).toContain('aria-describedby="auth-error"')
     expect(html).toContain('Signing in…')
     expect(html).toContain('Invalid email or password.')
+  })
+
+  it('renders SessionSkeleton as a skeleton initially and switches to a spinner when waking up', () => {
+    const initialHtml = renderToStaticMarkup(<SessionSkeleton pathname="/login" wakingUp={false} />)
+    expect(initialHtml).toContain('Checking your session…')
+    expect(initialHtml).not.toContain('Waking up the server…')
+
+    const wakingHtml = renderToStaticMarkup(<SessionSkeleton pathname="/" wakingUp={true} />)
+    expect(wakingHtml).toContain('role="status"')
+    expect(wakingHtml).toContain('Waking up the server…')
+    expect(wakingHtml).toContain('motion-safe:animate-spin')
   })
 })
