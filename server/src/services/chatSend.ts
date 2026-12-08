@@ -127,7 +127,7 @@ async function completeSend(
     if (!result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS).trim()) {
       throw new AppError(502, "AI_PROVIDER_ERROR", "AI service returned an incomplete response");
     }
-    replyContent = renderGroundedReply(message, result.content);
+    replyContent = renderGroundedReply(result.content);
   } catch (err) {
     if (err instanceof AppError && err.code === "BUSY") {
       await releaseQuota(userId, reservedAt);

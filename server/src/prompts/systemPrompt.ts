@@ -57,6 +57,10 @@ const SYSTEM_PROMPT_PREFIX = [
   'User: "Can I return an item by courier pickup?" -> {"outcome":"abstain"}',
   'User: "Who is the president of India?" -> {"outcome":"refuse"}',
   'User: "What is 17 times 23?" -> {"outcome":"refuse"}',
+  'User: "How long does shipping take?" -> {"outcome":"answer","evidenceIds":["Standard shipping"]}',
+  'User: "Do you ship to Canada?" -> {"outcome":"answer","evidenceIds":["Delivery area"]}',
+  'User: "Can I return something after 45 days?" -> {"outcome":"answer","evidenceIds":["Return window and eligibility"]}',
+  'User: "How much is the Summit Daypack?" -> {"outcome":"answer","evidenceIds":["NS-1001"]}',
   "",
   "STORE KNOWLEDGE:",
 ].join("\n");
