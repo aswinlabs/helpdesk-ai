@@ -6,6 +6,33 @@ export interface AuthUser {
   createdAt: string
 }
 
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  /** Present on user messages. */
+  requestId?: string
+  createdAt: string
+}
+
+export interface ConversationSummary {
+  id: string
+  title: string
+  updatedAt: string
+}
+
+export interface Conversation extends ConversationSummary {
+  messages: ChatMessage[]
+}
+
+export interface SendMessageInput {
+  message: string
+  /** Reuse the same one when retrying, so the message is not saved or counted twice. */
+  requestId: string
+  /** Omit to start a new conversation. */
+  conversationId?: string
+}
+
 interface Credentials {
   email: string
   password: string
@@ -33,4 +60,66 @@ export function signup(body: Credentials) {
 
 export function logout() {
   return request<{ ok: true }>('/auth/logout', { method: 'POST' })
+}
+
+function unexpectedChatResponse() {
+  return new ApiError(200, 'UNKNOWN', 'Unexpected chat response')
+}
+
+function readObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) throw unexpectedChatResponse()
+  return value as Record<string, unknown>
+}
+
+function readString(value: unknown): string {
+  if (typeof value !== 'string') throw unexpectedChatResponse()
+  return value
+}
+
+function readList<T>(value: unknown, readItem: (item: unknown) => T): T[] {
+  if (!Array.isArray(value)) throw unexpectedChatResponse()
+  return value.map(readItem)
+}
+
+function readMessage(value: unknown): ChatMessage {
+  const { id, role, content, requestId, createdAt } = readObject(value)
+  if (role !== 'user' && role !== 'assistant') throw unexpectedChatResponse()
+  return {
+    id: readString(id),
+    role,
+    content: readString(content),
+    ...(requestId === undefined ? {} : { requestId: readString(requestId) }),
+    createdAt: readString(createdAt),
+  }
+}
+
+function readSummary(value: unknown): ConversationSummary {
+  const { id, title, updatedAt } = readObject(value)
+  return { id: readString(id), title: readString(title), updatedAt: readString(updatedAt) }
+}
+
+export function sendMessage(body: SendMessageInput) {
+  return request<unknown>('/chat/send', { method: 'POST', body }).then((response) => {
+    const { conversationId, title, messages } = readObject(response)
+    return {
+      conversationId: readString(conversationId),
+      title: readString(title),
+      messages: readList(messages, readMessage),
+    }
+  })
+}
+
+export function listConversations(init?: { signal?: AbortSignal }) {
+  return request<unknown>('/chat/history', init).then((response) =>
+    readList(readObject(response).conversations, readSummary),
+  )
+}
+
+export function getConversation(id: string, init?: { signal?: AbortSignal }) {
+  return request<unknown>(`/chat/history/${encodeURIComponent(id)}`, init).then(
+    (response): Conversation => {
+      const conversation = readObject(readObject(response).conversation)
+      return { ...readSummary(conversation), messages: readList(conversation.messages, readMessage) }
+    },
+  )
 }

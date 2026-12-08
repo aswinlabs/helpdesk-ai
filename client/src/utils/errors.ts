@@ -26,6 +26,7 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
     case 'FORBIDDEN':
       return "The server refused a request from this site."
     case 'NOT_FOUND':
+    case 'INVALID_ID':
       return "We couldn't find what you asked for."
     case 'REQUEST_CONFLICT':
       return 'That request was already used. Send your message again.'
