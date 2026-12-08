@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/http'
-import { describeError, isRetryable } from './errors'
+import { describeError, formatDailyLimitReset, isRetryable } from './errors'
 
 const error = (status: number, code: string) => new ApiError(status, code, 'server text')
 
@@ -17,6 +17,12 @@ describe('chat errors', () => {
 
   it('describes a provider failure as a missing assistant reply', () => {
     expect(describeError(error(502, 'AI_PROVIDER_ERROR'))).toContain('assistant could not reply')
+  })
+
+  it('describes daily limit with 200 messages and a reset countdown', () => {
+    expect(describeError(error(429, 'DAILY_LIMIT'))).toMatch(/200 messages.*Resets in \d+/)
+    expect(formatDailyLimitReset(new Date('2026-12-08T21:45:00Z'))).toBe('2h 15m')
+    expect(formatDailyLimitReset(new Date('2026-12-08T23:50:00Z'))).toBe('10m')
   })
 
   it.each([

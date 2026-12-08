@@ -3,6 +3,24 @@ import { ApiError } from '../api/http'
 const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
 const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'BUSY'])
 
+export function formatDailyLimitReset(now = new Date()): string {
+  const nextMidnight = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+    0,
+    0,
+    0,
+    0,
+  )
+  const totalMinutes = Math.max(1, Math.ceil((nextMidnight - now.getTime()) / 60_000))
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`
+  if (hours > 0) return `${hours}h`
+  return `${minutes}m`
+}
+
 export function isRetryable(err: unknown): boolean {
   if (!(err instanceof ApiError) || err.code === 'AI_NOT_CONFIGURED') return false
   return RETRYABLE_CODES.has(err.code) || err.status >= 500
@@ -39,7 +57,7 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
     case 'BUSY':
       return "We're busy right now. Try again in a minute."
     case 'DAILY_LIMIT':
-      return "Today's message limit is used up. It resets at 00:00 UTC."
+      return `You've used your 200 messages for today. Resets in ${formatDailyLimitReset()}.`
     case 'CONVERSATION_FULL':
       return 'This chat is full. Start a new one.'
     case 'AI_NOT_CONFIGURED':
