@@ -11,7 +11,7 @@ import { NO_INFO_LINE } from "../prompts/systemPrompt.js";
 import type { AiProvider } from "./aiProvider.js";
 import { productsReply, type Reply } from "./catalog.js";
 import { buildChatMessages, deriveTitle, type HistoryMessageLike } from "./chatContext.js";
-import { detectPreLlmRefusal, renderGroundedReply } from "./groundedReply.js";
+import { getLocalChatReply, renderGroundedReply } from "./groundedReply.js";
 import { releaseQuota, reserveQuota } from "./quota.js";
 
 interface SendChatInput {
@@ -144,13 +144,13 @@ async function completeSend(
   await checkRateLimit();
 
   // 6-8. Use a local reply when possible, otherwise call the provider.
-  const refusal = category === undefined ? detectPreLlmRefusal(message) : null;
+  const localReply = category === undefined ? getLocalChatReply(message) : null;
   const categoryReply = category === undefined ? undefined : productsReply(category);
   if (category !== undefined && !categoryReply) {
     throw new AppError(400, "VALIDATION_ERROR", "Unknown category");
   }
   const reply = categoryReply ?? (
-    refusal ? { content: refusal } : await generateAiReply(input, existingConv?.messages ?? [])
+    localReply ? { content: localReply } : await generateAiReply(input, existingConv?.messages ?? [])
   );
 
   // 9. Atomically persist [userMsg, assistantMsg] with timestamps

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import AuthForm from '../auth/AuthForm'
 import SessionSkeleton from '../SessionSkeleton'
+import ChatThread from './ChatThread'
 import Composer from './Composer'
 import MessageList from './MessageList'
 import Sidebar from './Sidebar'
@@ -139,7 +140,6 @@ describe('chat & auth UI accessibility and states', () => {
         initialDraft="Draft text"
         focusOnMount={false}
         sending={true}
-        reviewFailed={false}
         disabled={true}
         onDraftChange={vi.fn()}
         onSubmit={vi.fn(() => true)}
@@ -150,6 +150,29 @@ describe('chat & auth UI accessibility and states', () => {
     expect(html).toContain('disabled=""')
     expect(html).toContain('aria-label="Send message"')
     expect(html).toContain('Draft text')
+  })
+
+  it('keeps Send enabled for a new draft after a message is rejected', () => {
+    const html = renderToStaticMarkup(
+      <ChatThread
+        {...session}
+        email="a@example.com"
+        initialDraft="Hi"
+        pending={{ message: 'Blocked message', requestId: 'r1', status: 'failed', error: 'Message rejected', retry: false }}
+        replies={[]}
+        focusOnOpen={false}
+        onDraftChange={vi.fn()}
+        onSubmit={vi.fn(() => true)}
+        onRetry={vi.fn()}
+        onNewChat={vi.fn()}
+      />,
+    )
+
+    expect(html).toContain('Message rejected')
+    expect(html).toContain('Edit message')
+    const sendButton = html.match(/<button\b[^>]*aria-label="Send message"[^>]*>/)?.[0]
+    expect(sendButton).toBeDefined()
+    expect(sendButton).not.toContain(' disabled=""')
   })
 
   it('renders AuthForm invalid field linkage and busy status', () => {
