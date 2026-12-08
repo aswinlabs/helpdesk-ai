@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { SENSITIVE_DATA_MESSAGE } from "../src/lib/sensitiveData.js";
 import { Conversation } from "../src/models/Conversation.js";
 import { Ticket } from "../src/models/Ticket.js";
 import { Usage } from "../src/models/Usage.js";
@@ -153,6 +154,23 @@ describe("refund tickets", () => {
     expect(history.body.conversation.messages[1].ui.ticket).toEqual(first.body.ticket);
   });
 
+  it.each([
+    ["orderNumber", "4111-1111-1111-1111"],
+    ["orderNumber", "gsk_SyntheticOnly123456"],
+    ["description", "My password is synthetic-password!"],
+    ["description", "-----BEGIN PRIVATE KEY-----\nsynthetic-only"],
+  ])("rejects sensitive %s before ticket writes (case %#)", async (field, value) => {
+    const { agent, body } = await offer();
+    const invalid = { ...body, [field]: value };
+    const expected = { error: { code: "VALIDATION_ERROR", message: SENSITIVE_DATA_MESSAGE } };
+    await agent.post("/chat/tickets").send(invalid).expect(400, expected);
+    expect(await Ticket.countDocuments()).toBe(0);
+    const result = await agent.post("/chat/tickets").send({ ...body, orderNumber: "NS-1001" }).expect(201);
+    expect(Object.keys(result.body.ticket).sort()).toEqual(["createdAt", "id"]);
+    await agent.post("/chat/tickets").send(invalid).expect(400, expected);
+    expect((await Ticket.findOne().orFail()).orderNumber).toBe("NS-1001");
+  });
+
   it("keeps one record when two submissions arrive together", async () => {
     const { agent, body } = await offer();
     const [a, b] = await Promise.all([
@@ -182,7 +200,11 @@ describe("refund tickets", () => {
     { description: "  " },
     { description: "x".repeat(501) },
     { description: "bad\uD800text" },
+    { description: "bad\u009Btext" },
+    { description: "\u200D\uFE0F" },
+    { description: "bad\u202Etext" },
     { orderNumber: "10\n482" },
+    { orderNumber: "NS-\u20661001" },
     { messageId: "nope" },
     { userId: "000000000000000000000000" },
   ])("rejects %j", async (change) => {

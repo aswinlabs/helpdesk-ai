@@ -8,6 +8,7 @@ import { z } from "zod";
 import { isHttpsOrigin, type AppConfig } from "../config/env.js";
 import { AppError } from "../lib/AppError.js";
 import { isDuplicateKeyError } from "../lib/isDuplicateKeyError.js";
+import { hasUnsafeTextControls } from "../lib/textControls.js";
 import { requireAuth } from "../middleware/auth.js";
 import { User, type UserDoc } from "../models/User.js";
 
@@ -20,7 +21,10 @@ const authBodySchema = z.object({
   password: z.string().refine((val) => {
     const bytes = Buffer.byteLength(val, "utf8");
     return bytes >= 8 && bytes <= 72;
-  }, "Password must be between 8 and 72 bytes"),
+  }, "Password must be between 8 and 72 bytes").refine(
+    (value) => value.isWellFormed() && !hasUnsafeTextControls(value) && !/[\t\r\n]/.test(value),
+    "Password must contain well-formed Unicode without control characters",
+  ),
 });
 
 function getCookieOptions(config: AppConfig): CookieOptions {

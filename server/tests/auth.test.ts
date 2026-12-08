@@ -419,6 +419,42 @@ describe("Health & Auth P0", () => {
   });
 });
 
+describe("Auth Unicode validation", () => {
+  it.each(["pass\uD800word", "pass\u009Bword", "pass\u202Eword", "pass\nword"])(
+    "rejects malformed or control characters in a new password (case %#)",
+    async (password) => {
+      const email = "unicode-signup@example.com";
+      await request(app).post("/auth/signup").send({ email, password }).expect(400, {
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Password must contain well-formed Unicode without control characters",
+        },
+      });
+      expect(await User.exists({ email })).toBeNull();
+    },
+  );
+
+  it("rejects embedded controls in email and preserves valid password bytes", async () => {
+    const email = "unicode-password@example.com";
+    const password = " pass👩‍💻word ";
+    await request(app).post("/auth/signup")
+      .send({ email: "unicode\u202E-password@example.com", password }).expect(400);
+    await request(app).post("/auth/signup").send({ email, password }).expect(201);
+    await request(app).post("/auth/login").send({ email, password }).expect(200);
+    await request(app).post("/auth/login").send({ email, password: password.trim() }).expect(401);
+  });
+
+  it("rejects malformed or control characters in login password too", async () => {
+    const email = "login-unicode@example.com";
+    await request(app).post("/auth/login").send({ email, password: "pass\u202Eword" }).expect(400, {
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Password must contain well-formed Unicode without control characters",
+      },
+    });
+  });
+});
+
 describe("Auth rate limit proxy IP verification", () => {
   it("isolates rate-limit buckets per verified X-Real-Client-IP and ignores unverified headers", async () => {
     const secret = "test-proxy-secret-value";
