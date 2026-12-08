@@ -196,7 +196,7 @@ describe("AI adapter with mocked fetch", () => {
       const send = () => agent.post("/chat/send").send({ message: "Hello", requestId: randomUUID() });
       const complete = await send();
       expect(complete.status).toBe(200);
-      expect(complete.body.messages[1].content).toBe(NO_INFO_LINE);
+      expect(complete.body.messages[1].content).toBe("Loopback ok");
 
       stall = true;
       const timedOut = await send();

@@ -134,13 +134,15 @@ export default function ChatPage({
       {hasHistory && (
         <aside
           inert={!desktopOpen}
-          className={`hidden shrink-0 overflow-hidden md:block motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          className={`hidden shrink-0 overflow-hidden md:block motion-safe:transition-[width] motion-safe:duration-400 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] ${
             desktopOpen ? 'w-[min(22rem,46vw)] xl:w-[min(24rem,40vw)] motion-safe:starting:w-0' : 'w-0'
           }`}
         >
           <div
-            className={`m-3 mr-0 h-[calc(100%-1.5rem)] w-[calc(min(22rem,46vw)-0.75rem)] rounded-3xl border border-white/10 bg-surface-ink/60 backdrop-blur-md xl:w-[calc(min(24rem,40vw)-0.75rem)] motion-safe:transition-[opacity,translate] motion-safe:duration-300 ${
-              desktopOpen ? 'translate-x-0 opacity-100' : '-translate-x-3 opacity-0'
+            className={`m-3 mr-0 h-[calc(100%-1.5rem)] w-[calc(min(22rem,46vw)-0.75rem)] rounded-3xl border border-white/10 bg-surface-ink/60 backdrop-blur-md xl:w-[calc(min(24rem,40vw)-0.75rem)] motion-safe:transition-[opacity,translate] motion-safe:duration-400 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              desktopOpen
+                ? 'translate-x-0 opacity-100 motion-safe:starting:-translate-x-4 motion-safe:starting:opacity-0'
+                : '-translate-x-4 opacity-0'
             }`}
           >
             <Sidebar

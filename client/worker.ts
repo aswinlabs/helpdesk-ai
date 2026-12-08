@@ -15,7 +15,7 @@ export default {
     const apiOrigin = env.API_ORIGIN?.trim().replace(/\/+$/, '')
     if (!apiOrigin) {
       return Response.json(
-        { error: { code: 'AI_PROVIDER_ERROR', message: 'API_ORIGIN is not configured on this Worker.' } },
+        { error: { code: 'SERVICE_UNAVAILABLE', message: 'API_ORIGIN is not configured on this Worker.' } },
         { status: 503 },
       )
     }
@@ -24,17 +24,24 @@ export default {
     const headers = new Headers(request.headers)
     headers.delete('host')
 
-    const upstream = await fetch(targetUrl, {
-      method: request.method,
-      headers,
-      body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
-      redirect: 'manual',
-    })
+    try {
+      const upstream = await fetch(targetUrl, {
+        method: request.method,
+        headers,
+        body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+        redirect: 'manual',
+      })
 
-    return new Response(upstream.body, {
-      status: upstream.status,
-      statusText: upstream.statusText,
-      headers: upstream.headers,
-    })
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: upstream.headers,
+      })
+    } catch {
+      return Response.json(
+        { error: { code: 'SERVICE_UNAVAILABLE', message: 'Unable to reach the backend server.' } },
+        { status: 502 },
+      )
+    }
   },
 }
