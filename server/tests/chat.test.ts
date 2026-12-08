@@ -858,9 +858,12 @@ describe("Pre-LLM shield", () => {
 describe("Chat sensitive data", () => {
   it.each([
     "My card is 4111 1111 1111 1111",
+    "My card is 4111  1111 1111 1111",
+    "My card is 4111 1111 1111 1111 12/26",
     "sk-proj-SyntheticOnly123456",
     "-----BEGIN PRIVATE KEY-----\nsynthetic-only",
     "My password is synthetic-password!",
+    "use this key x9K2mP8qL4vR7wZ1aB",
     "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.fake-signature",
     "copied configured-only-marker",
   ])("rejects a sensitive message before the provider, quota, or persistence (case %#)", async (message) => {
@@ -881,6 +884,17 @@ describe("Chat sensitive data", () => {
     expect((await Conversation.findById(original.body.conversationId).lean())?.messages).toHaveLength(2);
     const { userKey } = getQuotaKeys(userId);
     expect((await Usage.findById(userKey).lean())?.count).toBe(1);
+  });
+
+  it.each([
+    "My password is case-sensitive. Why can’t I sign in?",
+    "I forgot my password for order NS-2026-AB1234-5678.",
+  ])("answers an ordinary account-help message (case %#)", async (message) => {
+    const { app, fake } = makeTestApp({}, async () => '{"outcome":"answer","evidenceIds":["Account and login"]}');
+    const { agent } = await signupUser(app, "account-help@example.com");
+    const response = await agent.post("/chat/send").send({ message, requestId: randomUUID() }).expect(200);
+    expect(response.body.messages[1].content).toContain("use the support portal for account help");
+    expect(fake.getCalls()).toBe(1);
   });
 
   it("drops a sensitive provider completion", async () => {

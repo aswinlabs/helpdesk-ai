@@ -444,14 +444,13 @@ describe("Auth Unicode validation", () => {
     await request(app).post("/auth/login").send({ email, password: password.trim() }).expect(401);
   });
 
-  it("rejects malformed or control characters in login password too", async () => {
+  it("logs in an existing account whose password predates stricter signup validation", async () => {
     const email = "login-unicode@example.com";
-    await request(app).post("/auth/login").send({ email, password: "pass\u202Eword" }).expect(400, {
-      error: {
-        code: "VALIDATION_ERROR",
-        message: "Password must contain well-formed Unicode without control characters",
-      },
-    });
+    const password = "pass\u202Eword";
+    await User.create({ email, passwordHash: await bcrypt.hash(password, 4) });
+
+    await request(app).post("/auth/login").send({ email, password }).expect(200);
+    await request(app).post("/auth/login").send({ email, password: "password" }).expect(401);
   });
 });
 

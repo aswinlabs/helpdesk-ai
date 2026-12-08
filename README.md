@@ -11,6 +11,7 @@ Live demo: https://helpdesk-ai.aswin-001-official.workers.dev/
 - Interactive catalog category browsing, product cards, and an in-chat refund help form that stores tickets in MongoDB.
 - Conversation history sidebar (up to 20 most recent threads) with persistent messages and idempotent request retries.
 - Per-user and global daily message quotas, per-minute chat rate limits, and responsive desktop/mobile layouts.
+- Sensitive-data guard (`server/src/lib/sensitiveData.ts`, `server/src/lib/guardSensitiveData.ts`) that rejects payment card numbers, API keys, tokens, private keys, and labelled or high-entropy secrets before AI calls or MongoDB writes.
 
 ## Screenshots
 
@@ -196,6 +197,8 @@ Authentication uses an `HttpOnly` cookie (`token`). When testing with `curl` or 
 | `GET` | `/chat/history/:id` | Yes | Return an owned conversation and its messages |
 | `POST` | `/chat/tickets` | Yes | Save a refund help ticket (`RF-...`) for a refund card |
 
+Sensitive-data rejections on `/chat/send` and `/chat/tickets` and password control-character checks on `/auth/signup` return `400 VALIDATION_ERROR`.
+
 ## Limits
 
 - **Daily quotas:** `USER_DAILY_LIMIT=200` per user/day and `GLOBAL_DAILY_LIMIT=400` globally/day (configured in `server/.env.example`), resetting at `00:00 UTC`. Category taps and pre-LLM refusals do not consume quota. Upstream `429` triggers a best-effort quota refund; other provider failures and timeouts keep the charge.
@@ -213,6 +216,19 @@ Authentication uses an `HttpOnly` cookie (`token`). When testing with `curl` or 
 - Mutation requests (`POST`, `PUT`, `PATCH`, `DELETE`) enforce an exact `Origin` match against `APP_ORIGIN`.
 - `helmet` sets security headers; `/auth` and `/chat` responses include `Cache-Control: no-store`.
 - Prompt-injection patterns are intercepted before calling the AI provider, and provider replies are stripped of leaked `STORE KNOWLEDGE:` markers or malformed JSON.
+
+For details on how cards, keys, tokens, and passwords are checked across chat, tickets, and auth, see [Sensitive-data protection](#sensitive-data-protection).
+
+## Sensitive-data protection
+
+- **What is rejected:** Private-key headers (`-----BEGIN ... PRIVATE KEY-----`), known token/key formats (`eyJ...` JWTs, `Bearer`/`Basic`, `sk-`, `gsk_`, `ghp_`, `github_pat_`, `glpat-`, `xox...`, `AIza`, `npm_`, `hf_`, `AKIA`/`ASIA`, `SG.`), credentials in URLs (`scheme://user:pass@`), labelled secrets (`password`/`key`/`token`/`secret` assignments or `"is <value>"`, excluding status words such as `forgotten` or `incorrect`), high-entropy strings ($\ge 16$ characters, Shannon entropy $\ge 3.5$ bits/char with mixed character classes) immediately after a credential label, Luhn-valid payment card numbers (13–19 contiguous digits or `4-4-4-4`, `4-4-4-4-1..3`, `4-6-5`, `4-6-4` layouts), and the server's own configured secrets (`AI_API_KEY`, `JWT_SECRET`, `PROXY_CLIENT_IP_SECRET`).
+- **Where it runs:** Chat messages in `POST /chat/send` (checked before quota reservation, persistence, and the AI call), `orderNumber` and `description` in `POST /chat/tickets`, and AI provider replies (replaced with `NO_INFO_LINE`). Signup separately checks new passwords for malformed Unicode, control characters, and tabs/newlines.
+- **How it responds:** Rejected chat and ticket requests return HTTP `400` with `error.code: "VALIDATION_ERROR"` and `"Remove passwords, full payment card numbers, API keys, tokens, or private keys before submitting."`
+- **What it does not catch:** Unlabelled low-entropy passwords, PINs, phone numbers, national ID numbers, and obfuscated values; a rare false rejection on an unusual string is also possible.
+- **Examples:**
+  - `"4532 0151 1283 0366"` → `400 VALIDATION_ERROR` (Luhn-valid card layout)
+  - `"My password is incorrect."` → allowed (status word in `CREDENTIAL_STATUS_RE`)
+  - `"order 482193 2026 12 08"` → allowed (not a card layout)
 
 ## Deployment
 
@@ -249,6 +265,8 @@ To add documents within the current design, place `.md` files in `server/kb/` us
 - **Free-tier AI limits:** Groq's free tier caps requests and tokens. When the allowance is used up, AI replies show "We're busy right now" until it recovers; sign-in, history and category taps keep working.
 - **Free-tier cold starts:** Render free-tier instances can take up to ~60 seconds to wake after idle periods.
 - **No email verification or CAPTCHA:** Public signup does not verify email addresses, so multiple accounts can share the `GLOBAL_DAILY_LIMIT`.
+- **Pattern-based sensitive-data guard:** Detection relies on regex patterns, Luhn checks, and Shannon entropy checks after a credential label rather than semantic understanding, so unlabelled or obfuscated secrets can slip through and rare false rejections are possible.
+- **Future sensitive-data hardening:** Add ML-based PII detection, in-place redaction before storage, a notice directly beside the input box, and log/retention controls (such as TTL expiration on conversations and tickets).
 
 ## Project structure
 
