@@ -15,9 +15,9 @@ declare global {
   }
 }
 
-/** Reject state-changing requests whose Origin host mismatches request Host and APP_ORIGIN. */
+/** Reject state-changing requests whose Origin header does not exactly match APP_ORIGIN. */
 export function originCheck(appOrigin: string): RequestHandler {
-  const allowedHost = new URL(appOrigin).host;
+  const allowedOrigin = new URL(appOrigin).origin;
 
   return (req, _res, next) => {
     if (!MUTATION_METHODS.has(req.method)) {
@@ -26,26 +26,12 @@ export function originCheck(appOrigin: string): RequestHandler {
     }
 
     const origin = req.headers.origin;
-    if (origin === undefined) {
-      next();
+    if (origin !== undefined && origin !== allowedOrigin) {
+      next(new AppError(403, "FORBIDDEN", "Origin not allowed"));
       return;
     }
 
-    const requestHost = req.get("host");
-    try {
-      const url = new URL(origin);
-      if (
-        (url.protocol === "http:" || url.protocol === "https:") &&
-        origin === url.origin &&
-        (url.host === allowedHost || url.host === requestHost)
-      ) {
-        next();
-        return;
-      }
-      next(new AppError(403, "FORBIDDEN", "Origin not allowed"));
-    } catch {
-      next(new AppError(403, "FORBIDDEN", "Origin not allowed"));
-    }
+    next();
   };
 }
 

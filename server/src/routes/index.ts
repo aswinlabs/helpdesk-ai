@@ -18,14 +18,6 @@ export function createRoutes({ config, aiProvider }: RouteDeps): Router {
     res.status(200).type("html").send("<!doctype html><html><body><h1>Helpdesk AI</h1><p>Skeleton server running.</p></body></html>");
   });
 
-  // Temporary proxy-hop diagnostic; remove in Block E before final production.
-  router.get("/__ip", (req, res) => {
-    res.status(200).json({
-      ip: req.ip,
-      forwardedFor: req.headers["x-forwarded-for"] ?? null,
-    });
-  });
-
   router.use("/health", createHealthRouter(aiProvider));
   router.use("/auth", createAuthRouter(config));
   router.use("/chat", createChatRouter(config, aiProvider));

@@ -29,6 +29,11 @@ it.each([
       JWT_SECRET: "dev-only-secret-change-me-at-least-32-chars",
       MONGODB_URI: "mongodb://127.0.0.1:1/helpdesk_test",
     }],
+  ["production non-loopback HTTP APP_ORIGIN", "x", /APP_ORIGIN must use HTTPS in production/, {
+    NODE_ENV: "production",
+    APP_ORIGIN: "http://example.com",
+    MONGODB_URI: "mongodb://127.0.0.1:1/helpdesk_test",
+  }],
   ["invalid JWT duration", "x", /JWT_EXPIRES_IN must use a duration/, { JWT_EXPIRES_IN: "forever" }],
   ["invalid test database", "x", /Test database name must end/, {
     MONGODB_URI: "mongodb://127.0.0.1:27017/fixture-db-marker",

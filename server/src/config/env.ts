@@ -27,6 +27,11 @@ export function isHttpsOrigin(origin: string): boolean {
   return origin.trim().toLowerCase().startsWith("https://");
 }
 
+function isLoopbackOrigin(origin: string): boolean {
+  const url = URL.parse(origin);
+  return url !== null && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+}
+
 function getMongoDbName(uri: string): string {
   const parsed = new URL(uri);
   return parsed.pathname.replace(/^\//, "");
@@ -58,11 +63,19 @@ const envSchema = z
     GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(40),
   })
   .superRefine((data, ctx) => {
-    if (data.NODE_ENV === "production" && data.JWT_SECRET.length >= 32 && data.JWT_SECRET.trim().length < 32) {
+    if (data.NODE_ENV === "production" && data.JWT_SECRET.trim().length < 32) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["JWT_SECRET"],
         message: "JWT_SECRET must be at least 32 characters",
+      });
+    }
+
+    if (data.NODE_ENV === "production" && !isHttpsOrigin(data.APP_ORIGIN) && !isLoopbackOrigin(data.APP_ORIGIN)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["APP_ORIGIN"],
+        message: "APP_ORIGIN must use HTTPS in production (except loopback for local Docker testing)",
       });
     }
 

@@ -286,12 +286,13 @@ describe("Health & Auth P0", () => {
     expect(blocked.headers["cache-control"]).toBe("no-store");
     expect(blocked.body.error.code).toBe("FORBIDDEN");
 
-    const allowed = await request(app)
+    const differentOrigin = await request(app)
       .post("/auth/login")
       .set("Host", "127.0.0.1:3000")
       .set("Origin", "http://127.0.0.1:3000")
       .send({ email: "bob@example.com", password: "password123" });
-    expect(allowed.status).toBe(401);
+    expect(differentOrigin.status).toBe(403);
+    expect(differentOrigin.body.error.code).toBe("FORBIDDEN");
 
     const viteAllowed = await request(app)
       .post("/auth/login")

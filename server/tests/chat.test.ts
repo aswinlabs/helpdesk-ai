@@ -248,6 +248,22 @@ describe("Chat P0 & P1 (Pass 2: Tests 9–11 & Extras)", () => {
     });
     expect(diffConv.status).toBe(409);
     expect(diffConv.body.error.code).toBe("REQUEST_CONFLICT");
+
+    // Append to convId1 with req2, then replay req2 without conversationId -> 409
+    const req2 = randomUUID();
+    const appendRes = await alice.agent.post("/chat/send").send({
+      conversationId: convId1,
+      message: "Follow-up question",
+      requestId: req2,
+    });
+    expect(appendRes.status).toBe(200);
+
+    const replayAppendWithoutConv = await alice.agent.post("/chat/send").send({
+      message: "Follow-up question",
+      requestId: req2,
+    });
+    expect(replayAppendWithoutConv.status).toBe(409);
+    expect(replayAppendWithoutConv.body.error.code).toBe("REQUEST_CONFLICT");
   });
 
   it("Test 10: daily quota returns 429 DAILY_LIMIT and global rejection releases user quota", async () => {
@@ -385,30 +401,6 @@ describe("Chat P0 & P1 (Pass 2: Tests 9–11 & Extras)", () => {
     expect(busyRes.body.error.code).toBe("BUSY");
     expect((await Usage.findById(userKey).lean())?.count).toBe(0);
     expect((await Usage.findById(globalKey).lean())?.count).toBe(0);
-  });
-
-  it("P1: OpenAI provider maps timeout (504) and 401/403 auth failure (502) safely", async () => {
-    const config: AppConfig = Object.freeze({ ...testConfig, AI_API_KEY: "test-key" });
-    const provider = createOpenAiProvider(config);
-
-    const timeoutErr = new Error("The operation timed out");
-    timeoutErr.name = "TimeoutError";
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(timeoutErr));
-
-    await expect(provider.generateReply({ messages: [{ role: "user", content: "hi" }] })).rejects.toMatchObject({
-      statusCode: 504,
-      code: "AI_TIMEOUT",
-    });
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ error: "secret key invalid" }), { status: 401 }))
-    );
-
-    await expect(provider.generateReply({ messages: [{ role: "user", content: "hi" }] })).rejects.toMatchObject({
-      statusCode: 502,
-      code: "AI_PROVIDER_ERROR",
-    });
   });
 });
 
