@@ -8,6 +8,7 @@ import { z } from "zod";
 import { isHttpsOrigin, type AppConfig } from "../config/env.js";
 import { AppError } from "../lib/AppError.js";
 import { isDuplicateKeyError } from "../lib/isDuplicateKeyError.js";
+import { hasUnsafeTextControls } from "../lib/textControls.js";
 import { requireAuth } from "../middleware/auth.js";
 import { User, type UserDoc } from "../models/User.js";
 
@@ -21,6 +22,14 @@ const authBodySchema = z.object({
     const bytes = Buffer.byteLength(val, "utf8");
     return bytes >= 8 && bytes <= 72;
   }, "Password must be between 8 and 72 bytes"),
+});
+
+// Existing hashes may come from passwords accepted before the signup rule changed.
+const signupBodySchema = authBodySchema.extend({
+  password: authBodySchema.shape.password.refine(
+    (value) => value.isWellFormed() && !hasUnsafeTextControls(value) && !/[\t\r\n]/.test(value),
+    "Password must contain well-formed Unicode without control characters",
+  ),
 });
 
 function getCookieOptions(config: AppConfig): CookieOptions {
@@ -101,7 +110,7 @@ export function createAuthRouter(config: AppConfig): Router {
 
   router.post("/signup", signupLimiter, async (req, res, next) => {
     try {
-      const { email, password } = authBodySchema.parse(req.body);
+      const { email, password } = signupBodySchema.parse(req.body);
       const passwordHash = await bcrypt.hash(password, bcryptRounds);
 
       let user: UserDoc;

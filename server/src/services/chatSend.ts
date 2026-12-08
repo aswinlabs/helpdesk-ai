@@ -1,11 +1,13 @@
 import mongoose from "mongoose";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "../lib/AppError.js";
+import { assertNoSensitiveData, hasServerSensitiveData } from "../lib/guardSensitiveData.js";
 import {
   Conversation,
   MAX_ASSISTANT_MESSAGE_CHARS,
   MAX_CONVERSATION_MESSAGES,
 } from "../models/Conversation.js";
+import { NO_INFO_LINE } from "../prompts/systemPrompt.js";
 import type { AiProvider } from "./aiProvider.js";
 import { productsReply, type Reply } from "./catalog.js";
 import { buildChatMessages, deriveTitle, type HistoryMessageLike } from "./chatContext.js";
@@ -37,6 +39,7 @@ function conversationFullError(): AppError {
 /** Orchestrate POST /chat/send: ownership, idempotency, AI config, capacity, quota, provider, and atomic save. */
 export async function sendChatMessage(input: SendChatInput): Promise<SendChatResult> {
   const { userId, message, conversationId, requestId, checkRateLimit } = input;
+  assertNoSensitiveData(message, input.config);
   // 1. Verify conversation ownership when conversationId is supplied
   const existingConv = conversationId
     ? await Conversation.findOne({ _id: conversationId, userId }).lean()
@@ -81,6 +84,7 @@ async function generateAiReply(
     if (!result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS).trim()) {
       throw new AppError(502, "AI_PROVIDER_ERROR", "AI service returned an incomplete response");
     }
+    if (hasServerSensitiveData(result.content, config)) return { content: NO_INFO_LINE };
     return renderGroundedReply(result.content);
   } catch (err) {
     if (err instanceof AppError && err.code === "BUSY") {

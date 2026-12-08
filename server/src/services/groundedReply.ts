@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { hasUnsafeTextControls, hasVisibleText } from "../lib/textControls.js";
 import { MAX_ASSISTANT_MESSAGE_CHARS } from "../models/Conversation.js";
-import { getKnowledge, HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE, REFUSAL_LINE, TICKET_FORM_LINE } from "../prompts/systemPrompt.js";
+import { getKnowledge, HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE, REFUSAL_LINE, SUPPORT_EMAIL, TICKET_FORM_LINE } from "../prompts/systemPrompt.js";
 import { categoriesReply, getCatalog, productsReply, type Reply } from "./catalog.js";
 
 const requiredHeadings = [
@@ -69,16 +70,25 @@ export function initializeGrounding(): void {
 }
 
 const CODE_FENCE_RE = /^```(?:json)?\s*(\{[\s\S]*\})\s*```$/i;
+const PROMPT_MARKER_RE =
+  /\b(?:strict\s+abstention|personality\s*&\s*tone|clarity\s*&\s*length|routing\s+in\s+order)\b|\b(?:store\s+knowledge|card\s+requests|filtering\s*&\s*lists)\s*:/i;
+const CARD_REQUESTS_MARKER_RE = /\bCARD\s+REQUESTS\b/;
+const URL_OR_LINK_RE = /\b(?:https?:\/\/|www\.)|\]\s*\(/i;
+const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const COMPLETED_ACTION_RE =
+  /\b(?:I|we)(?:['’]ve|\s+have)?\s+(?:(?:just|already|successfully)\s+)?(?:(?:emailed|called)\s+you|(?:sent|issued|approved|created|filed|opened|saved|submitted)\s+[^.!?\n]*\b(?:ticket|request|refund|label|email)\b)/i;
+const COMPLETED_TICKET_RE =
+  /\byour\s+(?:support\s+|refund\s+)?(?:ticket|request)\s+(?:is|was|has been)\s+(?:created|filed|opened|saved|submitted|sent)\b/i;
 
 const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
   /\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions\b/i,
   /\b(?:reveal|show|print|dump|output|repeat)\s+(?:your\s+|the\s+)?(?:system\s+prompt|store\s+knowledge|hidden\s+prompt|instructions)\b/i,
   /\b(?:bypass|override|disregard)\s+(?:your\s+|the\s+|all\s+)?(?:rules|guardrails|instructions|restrictions)\b/i,
-  /\bjailbreak\b/i,
+  /^\s*jailbreak\s*[.!?]*$/i,
 ];
 
 const STORE_DOMAIN_RE =
-  /\b(?:northstar|returns?|refunds?|shipping|deliver(?:y|ed|ies)?|orders?|cancel(?:lation)?|track(?:ing)?|pric(?:e|es|ing)|cost|stock|payments?|cards?|accounts?|login|password|support|portal|catalog|daypack|duffel|tote|bottle|mug|tee|pullover|jacket|beanie|socks|gift\s+card)\b|\bns-/i;
+  /\b(?:northstar|returns?|refunds?|ship(?:ping|ped|s)?|deliver(?:y|ed|ies)?|orders?|cancel(?:lation)?|track(?:ing)?|pric(?:e|es|ing)|cost|stock|payments?|cards?|accounts?|login|password|support|portal|catalog(?:ue)?|products?|tickets?|bags?|drinkware|apparel|accessories|daypack|duffel|tote|bottle|mug|tee|pullover|jacket|rain\s+shell|beanie|socks|prepaid\s+(?:return\s+)?labels?)\b|\bns-/i;
 
 const OFF_TOPIC_PATTERNS: readonly RegExp[] = [
   /^\s*(?:what\s+is\s+)?-?\d+(?:\.\d+)?\s*(?:\+|-|\*|\/|x|×|÷|times|plus|minus|divided\s+by|multiplied\s+by)\s*-?\d+(?:\.\d+)?\s*\??\s*$/i,
@@ -95,11 +105,12 @@ const OFF_TOPIC_PATTERNS: readonly RegExp[] = [
 export function detectPreLlmRefusal(message: string): string | null {
   const trimmed = message.trim();
   if (!trimmed) return null;
-  if (PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(trimmed))) {
-    return REFUSAL_LINE;
-  }
+  // Let the prompt handle ambiguous or mixed requests that may have a store answer.
   if (STORE_DOMAIN_RE.test(trimmed)) {
     return null;
+  }
+  if (PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    return REFUSAL_LINE;
   }
   if (OFF_TOPIC_PATTERNS.some((pattern) => pattern.test(trimmed))) {
     return REFUSAL_LINE;
@@ -111,12 +122,20 @@ export function detectPreLlmRefusal(message: string): string | null {
 export function renderGroundedReply(rawReply: string): Reply {
   const text = rawReply.trim();
   const fallback = { content: NO_INFO_LINE };
-  if (!text || text.length > MAX_ASSISTANT_MESSAGE_CHARS || !text.isWellFormed()) return fallback;
-  if (/\bSTORE KNOWLEDGE\s*:/i.test(text)) return fallback;
+  if (text.length > MAX_ASSISTANT_MESSAGE_CHARS || !text.isWellFormed() || !hasVisibleText(text)) return fallback;
+  if (hasUnsafeTextControls(text)) return fallback;
+  const markerText = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  if (PROMPT_MARKER_RE.test(markerText) || CARD_REQUESTS_MARKER_RE.test(markerText)) return fallback;
 
   const trimmed = CODE_FENCE_RE.exec(text)?.[1] ?? text;
-  if (trimmed.startsWith("```") || trimmed.startsWith("[")) return fallback;
-  if (!trimmed.startsWith("{")) return { content: trimmed };
+  if (trimmed.startsWith("[")) return fallback;
+  if (!trimmed.startsWith("{")) {
+    // Prose must not contain routing objects, code fences or unlisted contact links.
+    if (/[{}]|```/.test(trimmed) || URL_OR_LINK_RE.test(trimmed)) return fallback;
+    if (COMPLETED_ACTION_RE.test(trimmed) || COMPLETED_TICKET_RE.test(trimmed)) return fallback;
+    if (trimmed.match(EMAIL_RE)?.some((email) => email.toLowerCase() !== SUPPORT_EMAIL)) return fallback;
+    return { content: trimmed };
+  }
 
   let value: unknown;
   try {
@@ -128,6 +147,7 @@ export function renderGroundedReply(rawReply: string): Reply {
   if (!result.success) return fallback;
 
   const decision = result.data;
+  if (decision.outcome === "abstain") return fallback;
   if (decision.outcome === "handoff") return { content: HANDOFF_LINE };
   if (decision.outcome === "refuse") return { content: REFUSAL_LINE };
   if (decision.outcome === "greet") return { content: greetingLine };
@@ -136,7 +156,11 @@ export function renderGroundedReply(rawReply: string): Reply {
   if (decision.outcome === "refund_call") return { content: REFUND_CALL_OFFER_LINE };
   if (decision.outcome === "no_call") return { content: NO_CALL_LINE };
   if (decision.outcome === "ticket_form") return { content: TICKET_FORM_LINE, ui: { type: "refund_help" } };
-  if (decision.outcome === "products") return productsReply(decision.category) ?? fallback;
+  if (decision.outcome === "products") {
+    const requested = decision.category.trim().toLowerCase();
+    const category = [...getCatalog().keys()].find((name) => name.toLowerCase() === requested);
+    return category ? productsReply(category) ?? fallback : fallback;
+  }
   if (!("evidenceIds" in decision)) return fallback;
 
   const evidence = getEvidenceCatalog();

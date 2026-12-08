@@ -5,7 +5,9 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import { AppError } from "../lib/AppError.js";
+import { assertNoSensitiveData } from "../lib/guardSensitiveData.js";
 import { isDuplicateKeyError } from "../lib/isDuplicateKeyError.js";
+import { hasUnsafeTextControls, hasVisibleText } from "../lib/textControls.js";
 import { requireAuth } from "../middleware/auth.js";
 import { Conversation } from "../models/Conversation.js";
 import {
@@ -18,7 +20,6 @@ import {
 const TICKET_RATE_WINDOW_MS = 15 * 60 * 1000;
 
 const objectId = z.string().refine((value) => mongoose.isObjectIdOrHexString(value), "Invalid ID");
-const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 const ticketBodySchema = z
   .object({
@@ -29,13 +30,15 @@ const ticketBodySchema = z
       .trim()
       .min(MIN_ORDER_NUMBER_CHARS, "Enter your order number")
       .max(MAX_ORDER_NUMBER_CHARS, `Order number must be at most ${MAX_ORDER_NUMBER_CHARS} characters`)
-      .refine((value) => value.isWellFormed() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value), "Enter a valid order number"),
+      .refine((value) => value.isWellFormed() && hasVisibleText(value) &&
+        !hasUnsafeTextControls(value) && !/[\t\r\n\p{Zl}\p{Zp}]/u.test(value), "Enter a valid order number"),
     description: z
       .string({ error: "Description is required" })
       .trim()
       .min(1, "Describe the problem")
       .max(MAX_TICKET_DESCRIPTION_CHARS, `Description must be at most ${MAX_TICKET_DESCRIPTION_CHARS} characters`)
-      .refine((value) => value.isWellFormed() && !CONTROL_CHARS_RE.test(value), "Enter a valid description"),
+      .refine((value) => value.isWellFormed() && hasVisibleText(value) &&
+        !hasUnsafeTextControls(value), "Enter a valid description"),
   })
   .strict();
 
@@ -60,6 +63,9 @@ export function createTicketRouter(config: AppConfig): Router {
   router.post("/", requireAuth(config.JWT_SECRET), async (req, res, next) => {
     try {
       const userId = req.userId!;
+      const { orderNumber, description } = req.body ?? {};
+      if (typeof orderNumber === "string") assertNoSensitiveData(orderNumber, config);
+      if (typeof description === "string") assertNoSensitiveData(description, config);
       const body = ticketBodySchema.parse(req.body);
       const { conversationId, messageId } = body;
       const card = { userId, conversationId, messageId };
