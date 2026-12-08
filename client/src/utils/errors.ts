@@ -46,7 +46,11 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
       return "The assistant isn't available right now."
     case 'AI_PROVIDER_ERROR':
       return 'The assistant could not reply. Try again.'
+    case 'SERVICE_UNAVAILABLE':
+      return 'The service is temporarily unavailable. Please try again in a moment.'
     default:
-      return FALLBACK_MESSAGE
+      return err.status >= 502 && err.status <= 504
+        ? 'The service is temporarily unavailable. Please try again in a moment.'
+        : FALLBACK_MESSAGE
   }
 }
