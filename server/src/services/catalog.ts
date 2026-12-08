@@ -1,6 +1,6 @@
 import { getKnowledge } from "../prompts/systemPrompt.js";
 
-export interface Product {
+interface Product {
   sku: string;
   name: string;
   /** Display text: the gift card has more than one price. */
@@ -9,7 +9,7 @@ export interface Product {
   detail: string;
 }
 
-export type MessageUi =
+type MessageUi =
   | { type: "categories"; title: string; categories: string[] }
   | { type: "products"; title: string; category: string; products: Product[] }
   | { type: "refund_help"; ticket?: { id: string; createdAt: Date } };

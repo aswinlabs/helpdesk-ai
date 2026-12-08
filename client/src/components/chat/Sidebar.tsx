@@ -12,7 +12,7 @@ function formatWhen(iso: string) {
     : date.toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
-export interface SidebarProps {
+interface SidebarProps {
   conversations: ConversationSummary[] | null
   error: { message: string; retry: boolean } | null
   activeId?: string

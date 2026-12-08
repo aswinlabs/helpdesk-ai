@@ -1,93 +1,86 @@
 # Helpdesk AI
 
-AI customer support chat with a React frontend, an Express API, and MongoDB conversation history.
+AI customer support chat for a fictional demo store (**Northstar Demo Goods**).
 
-## Structure
+Live demo: https://helpdesk-ai.aswin-001-official.workers.dev/
 
-```text
-helpdesk-ai/
-├── client/           # React app and frontend container
-├── server/
-│   ├── kb/
-│   │   ├── account.md
-│   │   ├── orders-and-cancellations.md
-│   │   ├── payments-and-support.md
-│   │   ├── products.md
-│   │   ├── returns.md
-│   │   └── shipping.md
-│   ├── src/
-│   │   ├── config/env.ts
-│   │   ├── db/connect.ts
-│   │   ├── lib/
-│   │   │   ├── AppError.ts
-│   │   │   └── isDuplicateKeyError.ts
-│   │   ├── middleware/
-│   │   │   ├── auth.ts
-│   │   │   └── errorHandler.ts
-│   │   ├── models/
-│   │   │   ├── Conversation.ts
-│   │   │   ├── Ticket.ts
-│   │   │   ├── Usage.ts
-│   │   │   └── User.ts
-│   │   ├── prompts/systemPrompt.ts
-│   │   ├── routes/
-│   │   │   ├── auth.ts
-│   │   │   ├── chat.ts
-│   │   │   ├── health.ts
-│   │   │   ├── index.ts
-│   │   │   └── tickets.ts
-│   │   ├── services/
-│   │   │   ├── aiProvider.ts
-│   │   │   ├── catalog.ts
-│   │   │   ├── chatContext.ts
-│   │   │   ├── chatSend.ts
-│   │   │   ├── groundedReply.ts
-│   │   │   └── quota.ts
-│   │   ├── app.ts
-│   │   └── server.ts
-│   ├── tests/
-│   │   ├── aiProvider.test.ts
-│   │   ├── auth.test.ts
-│   │   ├── cards.test.ts
-│   │   ├── chat.test.ts
-│   │   ├── quota.test.ts
-│   │   ├── setup.ts
-│   │   └── startup.test.ts
-│   ├── .env.example
-│   ├── package.json
-│   ├── package-lock.json
-│   ├── tsconfig.json
-│   └── vitest.config.ts
-├── Dockerfile
-├── .dockerignore
-├── docker-compose.yml
-├── .gitignore
-└── README.md
-```
+## Features
 
-## Getting Started
+- Email and password authentication with `HttpOnly` JWT cookies (`HS256`) and cross-device logout via token versioning.
+- Grounded support chat backed by Markdown knowledge-base files (`server/kb/*.md`).
+- Interactive catalog category browsing, product cards, and an in-chat refund help form that stores tickets in MongoDB.
+- Conversation history sidebar (up to 20 most recent threads) with persistent messages and idempotent request retries.
+- Per-user and global daily message quotas, per-minute chat rate limits, and responsive desktop/mobile layouts.
 
-### Run with Docker Compose
+## Screenshots
 
-With Docker and Docker Compose v2.24 or newer, run this from the repository root.
+| Login | Signup validation |
+| --- | --- |
+| ![Login screen with email and password fields](docs/screenshots/01-login.png) | ![Signup form displaying an invalid email validation error](docs/screenshots/02-signup-validation.png) |
+
+| Shipping reply | Typing indicator |
+| --- | --- |
+| ![Chat view showing a shipping question and grounded reply](docs/screenshots/03-chat-reply.png) | ![Chat view showing the typing indicator while waiting for a reply](docs/screenshots/04-typing-indicator.png) |
+
+| Conversation history | Out-of-scope fallback |
+| --- | --- |
+| ![Desktop sidebar showing past conversations in the history list](docs/screenshots/05-history-list.png) | ![Chat reply showing the fallback message when a question is not in the knowledge base](docs/screenshots/07-not-in-kb.png) |
+
+| Mobile chat (375x812) | Mobile product cards (375x812) |
+| --- | --- |
+| ![Mobile viewport chat thread at 375x812](docs/screenshots/06-mobile-chat.png) | ![Mobile viewport product cards at 375x812](docs/screenshots/10-mobile-cards.png) |
+
+| Product catalog & cards |
+| --- |
+| ![Desktop view showing category chips and product cards for Bags](docs/screenshots/08-product-cards.png) |
+
+## How it works
+
+1. **Edge proxy and static client:** In production, a Cloudflare Worker (`client/worker.ts`) serves the built React SPA assets and proxies `/auth/*`, `/chat/*`, and `/health` requests to the Render Express API (`API_ORIGIN`). Locally, Nginx (`client/nginx.conf`) or Vite (`client/vite.config.ts`) performs the same proxy.
+2. **Pre-LLM guard:** Before calling the model, `detectPreLlmRefusal` intercepts obvious prompt-injection attempts and off-topic queries (math, trivia, coding, weather) without spending a provider call or daily quota.
+3. **Grounded response pipeline:** `getKnowledge` loads all `server/kb/*.md` files at startup (capped at 5,000 characters) and embeds them in the system prompt alongside up to 20 recent history messages (3,000-character budget). For structured outcomes (`answer`, `partial`, `abstain`, `refuse`, `handoff`, `greet`, `catalog`, `products`, `refund_help`, `refund_call`, `no_call`, `ticket_form`), the model alone chooses the outcome and `evidenceIds`, and the server prints only knowledge-base text, catalog cards, or fixed lines.
+4. **Why Groq:** The project uses Groq (`https://api.groq.com/openai/v1` with `openai/gpt-oss-20b`) because the brief allows free-tier-compatible models and Groq provides an OpenAI-compatible `/chat/completions` endpoint with low latency.
+
+### Conversation flows
+
+- **KB Q&A & abstention:** Grounded answers (`answer`, `partial`) cite `server/kb/*.md` sections; unsupported store questions return `NO_INFO_LINE` (*"I don't have that information..."*), and off-topic/injection queries return `REFUSAL_LINE`.
+- **Product catalog & cards:** Broad product questions (`catalog`) show category chips (`Bags`, `Drinkware`, `Apparel`, `Accessories`). Tapping a chip or asking for a category (`products`) renders product cards from `server/kb/products.md` (category taps use no AI quota).
+- **Two-step refund ticket flow:** Personal refund questions (`refund_help`) or refund call requests (`refund_call`) reply with an offer (*"Should I create a ticket for this? Reply yes or no."*). Confirming (`ticket_form`) opens the in-chat form—pre-filling any order number from the last 3 user messages—and saves an `RF-...` ticket via `POST /chat/tickets`; declining returns `TICKET_DECLINED_LINE`.
+- **Call & return handoff:** General phone call requests (`no_call`) and personal return eligibility/label questions (`handoff`) direct the user to the support portal and `support@northstar-demo.example`.
+- **Mobile layout (`375x812`):** On small screens, conversation history moves into a slide-over drawer while chat bubbles, product cards, and the composer stack full-width.
+
+## Tech stack
+
+- **Frontend:** React 19, React Router, TypeScript, Vite, Tailwind CSS v4, Zod
+- **Edge / Proxy:** Cloudflare Workers (`wrangler`), Nginx (Docker)
+- **Backend:** Node.js 22, Express 5, TypeScript, Mongoose, Zod, `bcryptjs`, `jsonwebtoken`, `helmet`, `express-rate-limit`
+- **Database:** MongoDB 7 (MongoDB Atlas in deployment)
+- **AI Provider:** OpenAI-compatible Chat Completions API (Groq by default)
+- **Testing:** Vitest, Supertest
+
+## Quick start
+
+### Option 1: Docker Compose
+
+Requires Docker and Docker Compose v2.24+. From the repository root:
 
 ```bash
+cp server/.env.example server/.env
+# Edit server/.env and set AI_API_KEY to enable AI replies
 docker compose up --build
 ```
 
-Open `http://localhost:8080`. The frontend proxies auth and chat requests to the API on the same origin, and MongoDB data persists in the `mongo_data` volume. Visit `http://localhost:8080/health` to check the database connection and AI configuration.
+Open `http://localhost:8080` (do **not** use `127.0.0.1` — the `Origin` guard expects `http://localhost:8080`). Visit `http://localhost:8080/health` to verify `{ status: "ok", aiConfigured: true, db: "connected" }`. Use `docker compose down` to stop containers while keeping `mongo_data`.
 
-To enable AI replies, copy `server/.env.example` to `server/.env` if it does not exist, then set `AI_API_KEY` to a key for the configured provider (Groq by default). Run `docker compose up -d server` to apply the change if the stack is already running. The next request to `/health` should report `aiConfigured: true`. Use `docker compose down` to stop the stack and keep its data.
+### Option 2: Hot reload (local Node 22.12+)
 
-### Run with hot reload
-
-Use Node.js 22.12 or newer on the Node 22 line. Start local MongoDB from the repository root.
+Start MongoDB:
 
 ```bash
 docker compose up -d mongo
 ```
 
-In a second terminal, start the API. Set `AI_API_KEY` in `server/.env` to enable replies.
+Start the API server:
 
 ```bash
 cd server
@@ -96,7 +89,7 @@ npm ci
 npm run dev
 ```
 
-From the repository root in a third terminal, start Vite.
+Start the Vite client in another terminal:
 
 ```bash
 cd client
@@ -105,56 +98,127 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173`. The Vite proxy forwards API requests to `http://localhost:3000` by default.
+Open `http://localhost:5173`. Vite proxies `/auth`, `/chat`, and `/health` to `http://localhost:3000`.
 
-### Build & Test
+## Environment variables
+
+### Server (`server/.env.example`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | `development`, `test`, or `production` |
+| `PORT` | `3000` | Express listen port |
+| `MONGODB_URI` | `mongodb://127.0.0.1:27017/helpdesk_dev` | MongoDB connection string (`*_test` required in `test`) |
+| `JWT_SECRET` | `dev-only-secret-change-me-at-least-32-chars` | HS256 signing secret (min 32 chars; dev default rejected in production/HTTPS) |
+| `JWT_EXPIRES_IN` | `24h` | Token and cookie lifetime (`s`, `m`, `h`, `d`) |
+| `APP_ORIGIN` | `http://localhost:5173` | Canonical allowed `Origin` (HTTPS required in production except loopback) |
+| `TRUST_PROXY_HOPS` | `0` | Express `trust proxy` setting (`1` behind Nginx/Render) |
+| `AI_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible API base URL (HTTPS, or loopback HTTP) |
+| `AI_API_KEY` | *(empty)* | Provider API key; blank returns `503 AI_NOT_CONFIGURED` on AI sends |
+| `AI_MODEL` | `openai/gpt-oss-20b` | Model identifier |
+| `AI_MAX_COMPLETION_TOKENS` | `1024` | Max completion tokens per request |
+| `AI_REASONING_EFFORT` | `low` | Optional `reasoning_effort` parameter |
+| `AI_TIMEOUT_MS` | `30000` | Provider request timeout in ms (`1000`–`120000`) |
+| `USER_DAILY_LIMIT` | `200` | Per-user daily AI message quota (resets 00:00 UTC) |
+| `GLOBAL_DAILY_LIMIT` | `400` | Global daily AI message quota (resets 00:00 UTC) |
+
+### Client (`client/.env.example`) and Worker (`client/wrangler.jsonc`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `API_PROXY_TARGET` | `http://localhost:3000` | Vite dev server proxy target (not exposed to browser) |
+| `API_ORIGIN` | *(Worker secret/var)* | Upstream Render API URL used by `client/worker.ts` |
+
+## API
+
+Authentication uses an `HttpOnly` cookie (`token`). When testing with `curl` or Postman, keep the cookie jar (`curl -c cookies.txt -b cookies.txt`).
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | No | Returns `{ status, aiConfigured, db }` |
+| `POST` | `/auth/signup` | No | Create account, set `HttpOnly` JWT cookie |
+| `POST` | `/auth/login` | No | Authenticate, set `HttpOnly` JWT cookie |
+| `POST` | `/auth/logout` | Yes | Increment `tokenVersion` and clear cookie |
+| `GET` | `/auth/me` | Yes | Return authenticated user profile |
+| `POST` | `/chat/send` | Yes | Send message with UUID `requestId`, optional `conversationId` and `category` |
+| `GET` | `/chat/history` | Yes | List up to 20 owned conversations, newest first |
+| `GET` | `/chat/history/:id` | Yes | Return an owned conversation and its messages |
+| `POST` | `/chat/tickets` | Yes | Save a refund help ticket (`RF-...`) for a refund card |
+
+## Limits
+
+- **Daily quotas:** `USER_DAILY_LIMIT=200` per user/day and `GLOBAL_DAILY_LIMIT=400` globally/day (configured in `server/.env.example`), resetting at `00:00 UTC`. Category taps and pre-LLM refusals do not consume quota. Upstream `429` triggers a best-effort quota refund; other provider failures and timeouts keep the charge.
+- **Rate limits (in-memory, per instance):**
+  - Auth (`/auth/signup`, `/auth/login`): `10` attempts per 15 minutes (`100` in `test`).
+  - Chat AI sends (`/chat/send`): `4` requests per minute per user.
+  - Category taps (`/chat/send` with `category`): `20` requests per minute per user.
+  - Refund tickets (`/chat/tickets`): `5` requests per 15 minutes per user.
+- **Message and payload caps:** Request JSON body max `64kb`; user message max `2,000` chars; assistant message max `16,000` chars; conversation max `100` messages (`50` exchanges, then `409 CONVERSATION_FULL`); provider response body max `256 KiB`.
+
+## Security
+
+- Passwords are hashed with `bcryptjs` at cost factor `10` (`4` in `NODE_ENV=test`) and validated for 8–72 UTF-8 bytes.
+- Sessions use `HS256` JWTs stored in `HttpOnly`, `SameSite=Lax` cookies (`Secure` when `APP_ORIGIN` uses `https://`).
+- Mutation requests (`POST`, `PUT`, `PATCH`, `DELETE`) enforce an exact `Origin` match against `APP_ORIGIN`.
+- `helmet` sets security headers; `/auth` and `/chat` responses include `Cache-Control: no-store`.
+- Prompt-injection patterns are intercepted before calling the AI provider, and provider replies are stripped of leaked `STORE KNOWLEDGE:` markers or malformed JSON.
+
+## Deployment
+
+- **API (Render):** Build from the root `Dockerfile` (`node:22-alpine`), set `NODE_ENV=production`, `TRUST_PROXY_HOPS=1`, `APP_ORIGIN=https://helpdesk-ai.aswin-001-official.workers.dev`, `MONGODB_URI`, `JWT_SECRET`, and `AI_API_KEY`.
+- **Database (MongoDB Atlas):** Provision a cluster with a database user scoped to the application database and an IP allowlist matching Render's outbound traffic.
+- **Frontend & Edge Proxy (Cloudflare Workers):** Build `client` (`npm run build`) and deploy with Wrangler (`client/wrangler.jsonc`), setting `API_ORIGIN` to the Render service URL.
+
+## Testing
 
 ```bash
+# Client build, typecheck, and unit tests
 (cd client && npm run build && npm run typecheck && npm test)
+
+# Server build and integration tests (requires MongoDB on 127.0.0.1:27017)
+docker compose up -d mongo
 (cd server && npm run build && npm test)
 ```
 
-The server tests need local MongoDB on port `27017`.
+## Design decisions
 
-## Endpoints
+- **Split edge proxy + API:** Serving static assets from a Cloudflare Worker (`client/worker.ts`) and proxying `/auth`, `/chat`, and `/health` keeps cookies same-origin while allowing the Express API to run independently on Render.
+- **Static KB grounding:** `server/kb/*.md` is loaded once at startup and injected directly into the system prompt (`MAX_KB_CHARS = 5000`), avoiding vector database complexity for a small store catalog.
+- **`HttpOnly` cookie auth:** Storing the JWT in an `HttpOnly` cookie prevents client-side JavaScript access, paired with `Origin` validation on state-changing requests.
+- **Pure-JS `bcryptjs`:** Avoids native C++ build toolchains in `node:22-alpine` Docker images.
 
-| Method | Path | Description |
-| ------ | ---- | ----------- |
-| `GET` | `/health` | Health check (`{ status, aiConfigured, db }`) |
-| `POST` | `/auth/signup` | Create account and set `HttpOnly` JWT cookie |
-| `POST` | `/auth/login` | Authenticate and set `HttpOnly` JWT cookie |
-| `POST` | `/auth/logout` | Clear auth cookie |
-| `GET` | `/auth/me` | Return authenticated user |
-| `POST` | `/chat/send` | Send a message with a UUID request ID and optional conversation ID. A category tap also sends the exact catalog category and the corresponding `Show me <category>` message. |
-| `GET` | `/chat/history` | List up to 20 owned conversations, newest first |
-| `GET` | `/chat/history/:id` | Return an owned conversation and its messages |
-| `POST` | `/chat/tickets` | Save a refund help request for a refund card in an owned conversation |
+## Scaling the knowledge base
 
-## Demo limitations
+To add documents within the current design, place `.md` files in `server/kb/` using one `# Title` and `## Section` headings (the loader strips `Keywords:` lines) and restart the server. If the combined knowledge base grows beyond the `5,000`-character prompt budget, replace `getKnowledge(question)` in `server/src/prompts/systemPrompt.ts` with retrieval (BM25 or vector search) that selects only the top matching sections per query.
 
-- The support portal and the support address are fictional placeholders (the .example domain is reserved and cannot receive mail). Refund help tickets are only stored in MongoDB: no one is notified, and there is no screen to review them. One ticket is kept per refund card, so asking again can create another for the same order.
-- Logout invalidates the session on all devices using a per-user token version. Tokens otherwise expire after 24 hours by default.
-- Duplicate signup returns `409 EMAIL_TAKEN`, which reveals that the email is registered.
-- Rate limits are in memory, apply to a single server instance, and reset on restart. Chat allows 4 new attempts or matching in-flight retries per minute per user, and category taps have a separate limit of 20 per minute. Refund ticket submissions allow 5 attempts per 15 minutes per user. A saved chat reply is returned when the same user retries with the same `requestId`, message and category, if supplied. Follow-ups must also repeat their `conversationId` or they receive `409 REQUEST_CONFLICT`. A first message retried without `conversationId` returns its saved pair.
-- A conversation stores at most 100 messages (50 exchanges). The next send returns `409 CONVERSATION_FULL`. Concurrent sends with different request IDs can use the same earlier history. At the conversation cap, a losing concurrent request can still spend a provider call and one unit from both daily quotas. Provider failures retain quota, except that an upstream 429 triggers a best-effort refund. Daily quotas default to 200 messages per user and 400 globally per day and reset at midnight UTC. Public signup has no CAPTCHA or email verification, so multiple accounts can exhaust the shared global daily limit.
-- Active-send coordination is process-local to one backend instance. Saved replies survive restarts in MongoDB.
-- A retry after a provider timeout starts a new attempt. The original quota charge stays, and the retry uses another unit from each daily quota.
-- The shutdown handler force-exits after eight seconds. A redeploy can interrupt a send before the reply is saved. Retrying the same request ID recovers the pair if the save completed.
-- Compose runs local MongoDB without authentication and publishes it only on loopback.
-- The model answers general questions in prose using the KB as context. The server cannot verify those claims against the KB. The model can select a catalog card or a refund form through a short JSON decision. Catalog card details come from `server/kb/products.md`. Category taps and locally refused queries use no provider call or daily quota. The provider sees up to 20 recent history messages within a 3,000-character history budget, plus the new message and system prompt.
-- Knowledge is read through one function, `getKnowledge(question)`, which returns the whole KB (static prompt-context grounding, not RAG). The server loads `server/kb/*.md` at startup and caps the combined text at 5,000 characters.
-- The Origin guard compares a supplied `Origin` header with the canonical origin of `APP_ORIGIN`. The provider response body is capped at 256 KiB during reading. A non-blank completion with `finish_reason: "length"` can still produce a grounded reply if its decision validates. An incomplete decision receives the standard support fallback.
-- With a blank `AI_API_KEY`, new sends return `503 AI_NOT_CONFIGURED` except for valid category taps. Use HTTPS for the deployed `AI_BASE_URL` and reserve HTTP for local loopback testing.
-- Free-tier hosting can have cold starts. Choose an Atlas network allowlist based on the deployed service's outbound traffic and use a database user scoped to the demo database. If the deployment needs an open allowlist, document that choice with the deployment details.
+## Limitations and future work
 
-To add a knowledge-base document, place a `.md` file in `server/kb/` with one `# Title` followed by `## Section` headings and prose. The prompt loader strips `Keywords:` lines. Restart the server to load it, or rebuild the image for Docker.
+- **Fictional support channel:** `support@northstar-demo.example` and the support portal are placeholders; refund tickets are saved in MongoDB with no staff notification or admin review screen.
+- **In-memory rate limiting and active-send tracking:** Rate limits and in-flight request deduplication are local to a single Node process and reset on restart.
+- **Free-tier cold starts:** Render free-tier instances can take up to ~60 seconds to wake after idle periods.
+- **No email verification or CAPTCHA:** Public signup does not verify email addresses, so multiple accounts can share the `GLOBAL_DAILY_LIMIT`.
 
-## Deviations from plan
+## Project structure
 
-- **Folder layout:** `routes/`, `models/`, `lib/` instead of `modules/{auth,chat,usage,ai}`.
-- **Database names:** `helpdesk_dev` for development. Each database-backed test file uses its own `helpdesk_<uuid>_test` database and drops it after the file runs.
-- **Docker base image:** Alpine (`node:22-alpine`), because `bcryptjs` is pure JS and has no native build step.
-- **Module format:** ESM (`"type": "module"`, `NodeNext` resolution) with `.js` import specifiers instead of CommonJS.
-- **Password hashing & test tuning:** Uses `bcryptjs` (pure JS); `bcryptRounds` (`4` in test, `12` otherwise) and auth rate-limit max (`100` in test, `10` otherwise) are derived from `NODE_ENV` instead of extra env variables.
-- **Origin check:** On mutation requests, a supplied `Origin` header is compared with the canonical origin of `APP_ORIGIN`. In `NODE_ENV=production`, `APP_ORIGIN` must use `https://` (except loopback hosts for local Docker HTTP testing).
-- **Error handling:** Body-parser `4xx` errors (e.g., `415` on unsupported charset) are forwarded cleanly with their `4xx` status instead of `500`.
+```text
+helpdesk-ai/
+├── client/                  # React SPA, Vite config, Nginx & Cloudflare Worker
+│   ├── src/                 # Components, hooks, routes, API client, tests
+│   ├── worker.ts            # Cloudflare Worker static asset & API proxy
+│   └── wrangler.jsonc       # Wrangler deployment config
+├── docs/screenshots/        # README screenshots
+├── server/
+│   ├── kb/                  # Markdown knowledge base (6 files)
+│   ├── src/
+│   │   ├── config/          # Zod env validation
+│   │   ├── db/              # MongoDB connection
+│   │   ├── lib/             # AppError and Mongo error helpers
+│   │   ├── middleware/      # Auth, Origin check, error handler
+│   │   ├── models/          # User, Conversation, Ticket, Usage
+│   │   ├── prompts/         # KB loader and system prompt
+│   │   ├── routes/          # auth, chat, tickets, health
+│   │   └── services/        # aiProvider, catalog, chatContext, chatSend, groundedReply, quota
+│   └── tests/               # Vitest + Supertest suite
+├── Dockerfile               # Server container image
+└── docker-compose.yml       # Local client + server + MongoDB stack
+```

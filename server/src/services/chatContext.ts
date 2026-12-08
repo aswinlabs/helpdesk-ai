@@ -11,7 +11,7 @@ export interface HistoryMessageLike {
 }
 
 /** Strip a trailing unpaired high surrogate left by UTF-16 slice(). */
-export function stripTrailingHighSurrogate(text: string): string {
+function stripTrailingHighSurrogate(text: string): string {
   return text.replace(/[\uD800-\uDBFF]$/, "");
 }
 

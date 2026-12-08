@@ -14,7 +14,7 @@ export interface Product {
   detail: string
 }
 
-export type MessageUi =
+type MessageUi =
   | { type: 'categories'; title: string; categories: string[] }
   | { type: 'products'; title: string; category: string; products: Product[] }
   | { type: 'refund_help'; ticketId?: string }
