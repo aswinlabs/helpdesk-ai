@@ -3,6 +3,7 @@ import { useLocation, useMatch, useNavigate } from 'react-router'
 import type { AuthUser } from '../../api'
 import { useChatSends, type ChatSession } from '../../hooks/useChat'
 import { useHistory } from '../../hooks/useHistory'
+import { readChatsHint, saveChatsHint } from '../../utils/chatsHint'
 import { focusOnMount } from '../../utils/focus'
 import { ErrorBanner, PillButton } from '../ui'
 import AccountMenu from './AccountMenu'
@@ -89,8 +90,17 @@ export default function ChatPage({
     navigate('/', { state: { focusComposer: true } })
   }
 
+  const [hadChats] = useState(readChatsHint)
+  const loadingHistory = history.conversations === null && !history.error
+
+  useEffect(() => {
+    if (history.conversations) saveChatsHint(history.conversations.length > 0)
+  }, [history.conversations])
+
   // With nothing to list there is no sidebar and no menu button.
-  const hasHistory = Boolean(history.conversations?.length || history.error)
+  const hasHistory = Boolean(
+    history.conversations?.length || history.error || (loadingHistory && hadChats),
+  )
 
   const sidebar = {
     conversations: history.conversations,
@@ -135,13 +145,13 @@ export default function ChatPage({
         <aside
           inert={!desktopOpen}
           className={`hidden shrink-0 overflow-hidden md:block motion-safe:transition-[width] motion-safe:duration-400 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            desktopOpen ? 'w-[min(22rem,46vw)] xl:w-[min(24rem,40vw)] motion-safe:starting:w-0' : 'w-0'
+            desktopOpen ? `w-[min(22rem,46vw)] xl:w-[min(24rem,40vw)] ${hadChats ? '' : 'motion-safe:starting:w-0'}` : 'w-0'
           }`}
         >
           <div
             className={`m-3 mr-0 h-[calc(100%-1.5rem)] w-[calc(min(22rem,46vw)-0.75rem)] rounded-3xl border border-white/10 bg-surface-ink/60 backdrop-blur-md xl:w-[calc(min(24rem,40vw)-0.75rem)] motion-safe:transition-[opacity,translate] motion-safe:duration-400 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] ${
               desktopOpen
-                ? 'translate-x-0 opacity-100 motion-safe:starting:-translate-x-4 motion-safe:starting:opacity-0'
+                ? `translate-x-0 opacity-100 ${hadChats ? '' : 'motion-safe:starting:-translate-x-4 motion-safe:starting:opacity-0'}`
                 : '-translate-x-4 opacity-0'
             }`}
           >
@@ -232,6 +242,7 @@ export default function ChatPage({
           <ChatThread
             key={threadKey}
             conversationId={activeId}
+            email={user.email}
             {...session}
             initialDraft={draftByThread.current.get(thread) ?? ''}
             focusOnOpen={location.state?.focusComposer === true}
@@ -241,7 +252,7 @@ export default function ChatPage({
               if (text) draftByThread.current.set(thread, text)
               else draftByThread.current.delete(thread)
             }}
-            onSubmit={(text) => sends.submit(thread, activeId, text)}
+            onSubmit={(text, category) => sends.submit(thread, activeId, text, category)}
             onRetry={() => { if (pending) sends.retry(thread, pending) }}
             onNewChat={newChat}
           />

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { MAX_MESSAGE_CHARS, prepareMessage } from '../../utils/chatMessage'
-import { PillButton, PillTextarea } from '../ui'
+import { PillButton, PillTextarea, Skeleton } from '../ui'
+import Disclaimer from './Disclaimer'
 
 const MAX_HEIGHT_PX = 160
 
@@ -102,10 +103,19 @@ export default function Composer({
       {length > MAX_MESSAGE_CHARS - 200 && (
         <p className="mt-1 text-right text-xs text-surface-ink">{length} / {MAX_MESSAGE_CHARS}</p>
       )}
-      <p className="mt-2 text-center text-xs text-surface-ink">
-        AI can be wrong and can't see your orders or account. Don't share sensitive details;
-        messages go to an external AI provider.
-      </p>
+      <Disclaimer />
+    </div>
+  )
+}
+
+export function ComposerSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-[700px] shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="relative">
+        <Skeleton className="h-[3.625rem] rounded-[1.75rem]" />
+        <Skeleton className="absolute right-[0.4375rem] bottom-[0.4375rem] size-11 rounded-full" />
+      </div>
+      <Disclaimer />
     </div>
   )
 }

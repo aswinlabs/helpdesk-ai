@@ -59,6 +59,19 @@ describe('chat API', () => {
     })
   })
 
+  it('reads product cards and drops cards it cannot read', async () => {
+    const ui = { type: 'categories', title: 'Pick one', categories: ['Bags'] }
+    respond({ conversationId: 'c1', title: 'Hi', messages: [
+      { ...reply, ui },
+      { ...reply, ui: { type: 'something-new' } },
+      { ...reply, ui: { type: 'products', title: 'Bags', category: 'Bags', products: [{ sku: 1 }] } },
+      { ...reply, ui: { type: 'categories', title: 'Pick one', categories: [] } },
+    ] })
+
+    const { messages } = await sendMessage({ message: 'Hi', requestId: 'r1' })
+    expect(messages).toEqual([{ ...reply, ui }, reply, reply, reply])
+  })
+
   it('passes on the server error code', async () => {
     respond({ error: { code: 'DAILY_LIMIT', message: 'Limit' } }, 429)
     await expect(sendMessage({ message: 'Hi', requestId: 'r1' })).rejects.toMatchObject({

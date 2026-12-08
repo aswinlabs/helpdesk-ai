@@ -78,7 +78,8 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
 
         const retry = !posted || isRetryable(err) ||
           (err instanceof ApiError && err.code === 'UNKNOWN' && err.status >= 200 && err.status < 300)
-        const mayUseQuota = posted && retry && (!(err instanceof ApiError) || err.code !== 'BUSY')
+        const mayUseQuota = input.category === undefined && posted && retry &&
+          (!(err instanceof ApiError) || err.code !== 'BUSY')
         const message = describeError(err) ?? 'Please sign in again.'
         const error = mayUseQuota ? `${message} Retrying may use another message allowance.` : message
         setThreads((previous) => new Map(previous).set(thread, {
@@ -96,24 +97,26 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
 
   return {
     forThread: (thread: string) => threads.get(thread) ?? emptySends,
-    submit: (thread: string, conversationId: string | undefined, text: string) => {
+    submit: (thread: string, conversationId: string | undefined, text: string, category?: string) => {
       const prepared = prepareMessage(text)
       if (!prepared.ok) return false
       const pending = threads.get(thread)?.pending
-      if (pending?.status === 'failed' && pending.retry && pending.message === prepared.text) {
+      if (pending?.status === 'failed' && pending.retry && pending.message === prepared.text &&
+        pending.category === category) {
         const { requestId, conversationId, message } = pending
-        return send(thread, { requestId, conversationId, message })
+        return send(thread, { requestId, conversationId, message, category })
       }
       return send(thread, {
         message: prepared.text,
         requestId: createRequestId(),
         conversationId,
+        category,
       })
     },
     retry: (thread: string, pending: PendingMessage) => {
       if (pending.status !== 'failed' || !pending.retry) return
-      const { requestId, conversationId, message } = pending
-      send(thread, { requestId, conversationId, message })
+      const { requestId, conversationId, message, category } = pending
+      send(thread, { requestId, conversationId, message, category })
     },
   }
 }

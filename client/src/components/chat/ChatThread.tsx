@@ -4,30 +4,32 @@ import { useChat, type ChatSession, type PendingMessage } from '../../hooks/useC
 import { useSlowRequest } from '../../hooks/useSlowRequest'
 import { mergeMessages } from '../../utils/chatMessage'
 import { ErrorBanner, PillButton } from '../ui'
+import { ConversationSkeleton } from './ChatSkeletons'
 import Composer from './Composer'
 import EmptyChat from './EmptyChat'
 import MessageList from './MessageList'
 
 interface ChatThreadProps extends ChatSession {
   conversationId?: string
+  email: string
   initialDraft: string
   pending: PendingMessage | null
   replies: ChatMessage[]
   focusOnOpen: boolean
   onDraftChange: (text: string) => void
-  onSubmit: (text: string) => boolean
+  onSubmit: (text: string, category?: string) => boolean
   onRetry: () => void
   onNewChat: () => void
 }
 
 /** One conversation. Its parent gives it a new key to show a different one. */
 export default function ChatThread({
-  conversationId, initialDraft, pending, replies, focusOnOpen,
+  conversationId, email, initialDraft, pending, replies, focusOnOpen,
   onDraftChange, onSubmit, onRetry, onNewChat, ...session
 }: ChatThreadProps) {
   const chat = useChat(conversationId, session)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const [edit, setEdit] = useState<{ version: number; requestId: string; text: string }>()
+  const [edit, setEdit] = useState<{ version: number; requestId?: string; text: string }>()
   const { load } = chat
   const messages = useMemo(() => mergeMessages(chat.messages, replies), [chat.messages, replies])
   const sending = pending?.status === 'sending'
@@ -36,6 +38,12 @@ export default function ChatThread({
     ? pending : null
   const editingFailed = shownPending?.status === 'failed' && edit?.requestId === shownPending.requestId
   const shouldFocus = useRef(focusOnOpen)
+
+  // Remounting the composer is how its text is replaced. Nothing is sent.
+  function fillComposer(text: string, requestId?: string) {
+    onDraftChange(text)
+    setEdit((previous) => ({ version: (previous?.version ?? 0) + 1, requestId, text }))
+  }
 
   useEffect(() => {
     if (!shouldFocus.current || load.status !== 'ready') return
@@ -46,6 +54,9 @@ export default function ChatThread({
   return (
     <>
       <MessageList
+        conversationId={conversationId}
+        session={session}
+        email={email}
         messages={messages}
         pending={shownPending}
         slow={slow}
@@ -58,10 +69,16 @@ export default function ChatThread({
           const draft = inputRef.current?.value
           const text = draft && draft !== shownPending.message
             ? `${draft}\n\n${shownPending.message}` : shownPending.message
-          onDraftChange(text)
-          setEdit((previous) => ({
-            version: (previous?.version ?? 0) + 1, requestId: shownPending.requestId, text,
-          }))
+          fillComposer(text, shownPending.requestId)
+        }}
+        onCategory={(category) => {
+          onSubmit(`Show me ${category}`, category)
+          inputRef.current?.focus()
+        }}
+        onAskProduct={({ name, sku }) => {
+          const question = `Tell me about the ${name} (${sku}).`
+          const draft = inputRef.current?.value
+          fillComposer(draft ? `${draft}\n${question}` : question, edit?.requestId)
         }}
         empty={
           load.status === 'ready' ? (
@@ -72,9 +89,10 @@ export default function ChatThread({
               }}
             />
           ) : load.status === 'loading' ? (
-            <p role="status" className="m-auto text-sm text-slate-200">
-              Loading conversation…
-            </p>
+            <>
+              <p role="status" className="sr-only">Loading conversation…</p>
+              <ConversationSkeleton />
+            </>
           ) : (
             <div className="my-auto flex flex-col items-center gap-3">
               <ErrorBanner
@@ -98,7 +116,7 @@ export default function ChatThread({
         onDraftChange={onDraftChange}
         onSubmit={(text) => {
           if (!onSubmit(text)) return false
-          if (edit) setEdit({ ...edit, requestId: '' })
+          if (edit) setEdit({ ...edit, requestId: undefined })
           return true
         }}
       />

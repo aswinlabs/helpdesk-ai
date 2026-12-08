@@ -1,4 +1,4 @@
-import { PillButton } from '../ui'
+import { PillButton, Skeleton } from '../ui'
 
 const STARTERS = [
   'What is the return window?',
@@ -24,6 +24,21 @@ export default function EmptyChat({ onAsk }: { onAsk: (question: string) => void
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+export function EmptyChatSkeleton() {
+  return (
+    <div className="my-auto flex flex-col items-center gap-6 py-6 text-center">
+      <Skeleton className="type-plan-title rounded-2xl">Hi, how can we help?</Skeleton>
+      <div className="flex flex-wrap justify-center gap-2">
+        {STARTERS.map((question) => (
+          <Skeleton key={question} className="flex min-h-11 items-center rounded-full px-5 text-[15px]">
+            {question}
+          </Skeleton>
+        ))}
+      </div>
     </div>
   )
 }

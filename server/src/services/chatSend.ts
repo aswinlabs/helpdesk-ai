@@ -7,8 +7,9 @@ import {
   MAX_CONVERSATION_MESSAGES,
 } from "../models/Conversation.js";
 import type { AiProvider } from "./aiProvider.js";
+import { productsReply, type Reply } from "./catalog.js";
 import { buildChatMessages, deriveTitle, type HistoryMessageLike } from "./chatContext.js";
-import { renderGroundedReply } from "./groundedReply.js";
+import { detectPreLlmRefusal, renderGroundedReply } from "./groundedReply.js";
 import { releaseQuota, reserveQuota } from "./quota.js";
 
 interface SendChatInput {
@@ -16,6 +17,7 @@ interface SendChatInput {
   message: string;
   conversationId?: string;
   requestId: string;
+  category?: string;
   config: AppConfig;
   aiProvider: AiProvider;
   checkRateLimit: () => Promise<void>;
@@ -44,7 +46,7 @@ export async function sendChatMessage(input: SendChatInput): Promise<SendChatRes
   }
 
   const key = `${userId}:${requestId}`;
-  const fingerprint = JSON.stringify([message, existingConv?._id.toString() ?? "new"]);
+  const fingerprint = JSON.stringify([message, existingConv?._id.toString() ?? "new", input.category ?? null]);
   const active = activeSends.get(key);
   if (active) {
     if (active.fingerprint !== fingerprint) {
@@ -62,10 +64,37 @@ export async function sendChatMessage(input: SendChatInput): Promise<SendChatRes
   return promise;
 }
 
+/** Build bounded context, reserve quota and call the provider. */
+async function generateAiReply(
+  { userId, message, config, aiProvider }: SendChatInput,
+  history: readonly HistoryMessageLike[]
+): Promise<Reply> {
+  const contextMessages = buildChatMessages(history, message);
+
+  // Reserve user + global daily quota
+  const reservedAt = new Date();
+  await reserveQuota(userId, config.USER_DAILY_LIMIT, config.GLOBAL_DAILY_LIMIT, reservedAt);
+
+  // Release quota on 429 BUSY; keep it on other failures
+  try {
+    const result = await aiProvider.generateReply({ messages: contextMessages });
+    if (!result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS).trim()) {
+      throw new AppError(502, "AI_PROVIDER_ERROR", "AI service returned an incomplete response");
+    }
+    return renderGroundedReply(result.content);
+  } catch (err) {
+    if (err instanceof AppError && err.code === "BUSY") {
+      await releaseQuota(userId, reservedAt);
+    }
+    throw err;
+  }
+}
+
 async function completeSend(
-  { userId, message, requestId, config, aiProvider, checkRateLimit }: SendChatInput,
+  input: SendChatInput,
   existingConv: { _id: mongoose.Types.ObjectId; messages: readonly HistoryMessageLike[] } | null
 ): Promise<SendChatResult> {
+  const { userId, message, requestId, category, config, aiProvider, checkRateLimit } = input;
   // 2. Idempotency check by requestId
   const duplicateConv = await Conversation.findOne({
     userId,
@@ -83,8 +112,8 @@ async function completeSend(
     const savedUserMsg = duplicateConv.messages[msgIndex];
     const savedAssistantMsg = duplicateConv.messages[msgIndex + 1];
 
-    if (savedUserMsg.content !== message || !savedAssistantMsg) {
-      throw new AppError(409, "REQUEST_CONFLICT", "requestId already used with different message content");
+    if (savedUserMsg?.content !== message || savedUserMsg.category !== category || !savedAssistantMsg) {
+      throw new AppError(409, "REQUEST_CONFLICT", "requestId already used with different message content or category");
     }
 
     return {
@@ -94,7 +123,7 @@ async function completeSend(
   }
 
   // 3. Soft-fail if AI provider is not configured
-  if (!aiProvider.isConfigured()) {
+  if (category === undefined && !aiProvider.isConfigured()) {
     throw new AppError(
       503,
       "AI_NOT_CONFIGURED",
@@ -110,30 +139,15 @@ async function completeSend(
   // 5. Enforce the per-minute limit after replay, key and capacity checks
   await checkRateLimit();
 
-  // 6. Build bounded context
-  const contextMessages = buildChatMessages(
-    (existingConv?.messages ?? []).map((m) => ({ role: m.role, content: m.content })),
-    message
-  );
-
-  // 7. Reserve user + global daily quota
-  const reservedAt = new Date();
-  await reserveQuota(userId, config.USER_DAILY_LIMIT, config.GLOBAL_DAILY_LIMIT, reservedAt);
-
-  // 8. Call AI provider (release quota on 429 BUSY; keep quota on other failures)
-  let replyContent: string;
-  try {
-    const result = await aiProvider.generateReply({ messages: contextMessages });
-    if (!result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS).trim()) {
-      throw new AppError(502, "AI_PROVIDER_ERROR", "AI service returned an incomplete response");
-    }
-    replyContent = renderGroundedReply(result.content);
-  } catch (err) {
-    if (err instanceof AppError && err.code === "BUSY") {
-      await releaseQuota(userId, reservedAt);
-    }
-    throw err;
+  // 6-8. Use a local reply when possible, otherwise call the provider.
+  const refusal = category === undefined ? detectPreLlmRefusal(message) : null;
+  const categoryReply = category === undefined ? undefined : productsReply(category);
+  if (category !== undefined && !categoryReply) {
+    throw new AppError(400, "VALIDATION_ERROR", "Unknown category");
   }
+  const reply = categoryReply ?? (
+    refusal ? { content: refusal } : await generateAiReply(input, existingConv?.messages ?? [])
+  );
 
   // 9. Atomically persist [userMsg, assistantMsg] with timestamps
   const now = new Date();
@@ -141,11 +155,13 @@ async function completeSend(
     role: "user" as const,
     content: message,
     requestId,
+    ...(category === undefined ? {} : { category }),
     createdAt: now,
   };
   const assistantMsg = {
     role: "assistant" as const,
-    content: replyContent,
+    content: reply.content,
+    ...(reply.ui ? { ui: reply.ui } : {}),
     createdAt: new Date(now.getTime() + 1),
   };
 

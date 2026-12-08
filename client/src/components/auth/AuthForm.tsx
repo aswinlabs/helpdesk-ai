@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { FormError } from '../../hooks/useAuth'
 import { focusOnMount } from '../../utils/focus'
-import { ErrorBanner, PillButton, PillInput, Wordmark } from '../ui'
+import { ErrorBanner, PillButton, PillInput, Skeleton, Wordmark } from '../ui'
 import WakingUpHint from './WakingUpHint'
 
 const ERROR_ID = 'auth-error'
@@ -215,5 +215,29 @@ export default function AuthForm({
         </PillButton>
       </div>
     </div>
+  )
+}
+
+export function AuthFormSkeleton({ signup, wakingUp }: { signup: boolean; wakingUp: boolean }) {
+  return (
+    <>
+      <Wordmark className="mb-3" />
+      <Skeleton className="mx-auto mb-8 w-fit rounded-full text-[18px] leading-[1.45] font-[540] tracking-[-0.0075em]">
+        {signup ? 'Create your account' : 'Sign in to your account'}
+      </Skeleton>
+      <div className="grid grid-cols-1 gap-3.5">
+        <Skeleton className="h-14 rounded-full" />
+        <div className="relative">
+          <Skeleton className="h-14 rounded-full" />
+          <Skeleton className="absolute top-1.5 right-[0.4375rem] size-11 rounded-full" />
+        </div>
+        <WakingUpHint visible={wakingUp} />
+      </div>
+      <div className="mt-5 flex min-h-11 items-center justify-center">
+        <Skeleton className="rounded-full text-[15px] font-[460]">
+          {signup ? 'Already have an account? Sign in' : 'New here? Create an account'}
+        </Skeleton>
+      </div>
+    </>
   )
 }

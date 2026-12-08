@@ -21,6 +21,12 @@ const messageSchema = new Schema(
       type: String,
       required: false,
     },
+    category: String,
+    // Cards shown with an assistant reply; shapes are in services/catalog.ts.
+    ui: {
+      type: Schema.Types.Mixed,
+      required: false,
+    },
     createdAt: {
       type: Date,
       required: true,

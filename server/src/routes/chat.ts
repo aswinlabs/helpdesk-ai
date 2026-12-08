@@ -8,7 +8,9 @@ import type { AppConfig } from "../config/env.js";
 import { AppError } from "../lib/AppError.js";
 import { requireAuth } from "../middleware/auth.js";
 import { Conversation, MAX_USER_MESSAGE_CHARS } from "../models/Conversation.js";
+import { Ticket } from "../models/Ticket.js";
 import type { AiProvider } from "../services/aiProvider.js";
+import { categoryMessage, getCatalog } from "../services/catalog.js";
 import { sendChatMessage } from "../services/chatSend.js";
 
 const CHAT_RATE_WINDOW_MS = 60 * 1000;
@@ -34,13 +36,21 @@ const sendBodySchema = z
     ),
     conversationId: z.string().optional(),
     requestId: z.string().uuid("requestId must be a valid UUID").toLowerCase(),
+    /** A tapped category: answered from the KB without an AI call. */
+    category: z.string().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ category, message }) =>
+      category === undefined || (getCatalog().has(category) && message === categoryMessage(category)),
+    "Unknown category"
+  );
 
 interface MessageLike {
   _id?: mongoose.Types.ObjectId;
   role: "user" | "assistant";
   content: string;
+  ui?: unknown;
   requestId?: string | null;
   createdAt: Date;
 }
@@ -50,6 +60,7 @@ function serializeMessage(msg: MessageLike) {
     id: msg._id ? msg._id.toString() : undefined,
     role: msg.role,
     content: msg.content,
+    ...(msg.ui ? { ui: msg.ui } : {}),
     ...(msg.requestId ? { requestId: msg.requestId } : {}),
     createdAt: msg.createdAt,
   };
@@ -61,15 +72,35 @@ function assertConversationId(id: unknown): void {
   }
 }
 
-function sendPair(
+/** Serialize messages, adding the saved ticket to any refund card that has one. */
+async function serializeMessages(
+  userId: string,
+  conversationId: mongoose.Types.ObjectId,
+  messages: readonly unknown[]
+) {
+  const serialized = messages.map((m) => serializeMessage(m as MessageLike));
+  const isOffer = (ui: unknown) => (ui as { type?: unknown } | undefined)?.type === "refund_help";
+  if (!serialized.some((m) => isOffer(m.ui))) return serialized;
+
+  const tickets = await Ticket.find({ userId, conversationId }).lean();
+  const byMessage = new Map(tickets.map((t) => [String(t.messageId), t]));
+  return serialized.map((m) => {
+    const ticket = byMessage.get(m.id ?? "");
+    if (!ticket || !isOffer(m.ui)) return m;
+    return { ...m, ui: { type: "refund_help", ticket: { id: ticket.ticketId, createdAt: ticket.createdAt } } };
+  });
+}
+
+async function sendPair(
   res: Response,
+  userId: string,
   conv: { _id: mongoose.Types.ObjectId; title: string },
   pair: readonly unknown[]
-): void {
+): Promise<void> {
   res.status(200).json({
     conversationId: conv._id.toString(),
     title: conv.title,
-    messages: pair.map((m) => serializeMessage(m as MessageLike)),
+    messages: await serializeMessages(userId, conv._id, pair),
   });
 }
 
@@ -87,6 +118,18 @@ export function createChatRouter(config: AppConfig, aiProvider: AiProvider): Rou
     skip: () => !aiProvider.isConfigured(),
     handler: (_req, _res, next) => {
       next(new AppError(429, "BUSY", "AI service is busy, please try again shortly"));
+    },
+  });
+
+  // Category taps cost no AI call, so they do not share the AI minute limit.
+  const categoryLimiter = rateLimit({
+    windowMs: CHAT_RATE_WINDOW_MS,
+    limit: isTest ? 100 : 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => req.userId!,
+    handler: (_req, _res, next) => {
+      next(new AppError(429, "BUSY", "Too many requests, please try again shortly"));
     },
   });
 
@@ -128,7 +171,7 @@ export function createChatRouter(config: AppConfig, aiProvider: AiProvider): Rou
           id: conv._id.toString(),
           title: conv.title,
           updatedAt: conv.updatedAt,
-          messages: conv.messages.map((m) => serializeMessage(m as MessageLike)),
+          messages: await serializeMessages(req.userId!, conv._id, conv.messages),
         },
       });
     } catch (err) {
@@ -139,12 +182,13 @@ export function createChatRouter(config: AppConfig, aiProvider: AiProvider): Rou
   router.post("/send", async (req, res, next) => {
     try {
       const userId = req.userId!;
-      const { message, conversationId, requestId } = sendBodySchema.parse(req.body);
+      const { message, conversationId, requestId, category } = sendBodySchema.parse(req.body);
       if (conversationId !== undefined) assertConversationId(conversationId);
 
       const checkRateLimit = () =>
         new Promise<void>((resolve, reject) => {
-          userLimiter(req, res, (err?: unknown) => (err ? reject(err) : resolve()));
+          const limiter = category === undefined ? userLimiter : categoryLimiter;
+          limiter(req, res, (err?: unknown) => (err ? reject(err) : resolve()));
         });
 
       const result = await sendChatMessage({
@@ -152,12 +196,13 @@ export function createChatRouter(config: AppConfig, aiProvider: AiProvider): Rou
         message,
         conversationId,
         requestId,
+        category,
         config,
         aiProvider,
         checkRateLimit,
       });
 
-      sendPair(res, result.conversation, result.pair);
+      await sendPair(res, userId, result.conversation, result.pair);
     } catch (err) {
       next(err);
     }

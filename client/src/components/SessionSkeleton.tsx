@@ -1,0 +1,50 @@
+import { readChatsHint } from '../utils/chatsHint'
+import { AuthFormSkeleton, AuthPage, WakingUpHint } from './auth'
+import Brand from './chat/Brand'
+import { ConversationSkeleton } from './chat/ChatSkeletons'
+import { ComposerSkeleton } from './chat/Composer'
+import { EmptyChatSkeleton } from './chat/EmptyChat'
+import { SidebarSkeleton } from './chat/Sidebar'
+import { Skeleton } from './ui'
+
+const status = <p role="status" className="sr-only">Checking your session…</p>
+
+/** Stands in for the page at this path until we know who is signed in. */
+export default function SessionSkeleton({ pathname, wakingUp }: { pathname: string; wakingUp: boolean }) {
+  if (pathname === '/login' || pathname === '/signup') {
+    return (
+      <AuthPage>
+        {status}
+        <AuthFormSkeleton signup={pathname === '/signup'} wakingUp={wakingUp} />
+      </AuthPage>
+    )
+  }
+
+  const conversation = pathname.startsWith('/c/')
+  const hadChats = readChatsHint()
+
+  return (
+    <div className="flex h-dvh overflow-hidden text-slate-100 scheme-dark">
+      {status}
+      {hadChats && <SidebarSkeleton />}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 px-[clamp(0.75rem,3vw,1.25rem)] py-5">
+          <div>{hadChats && <Skeleton className="size-11 rounded-full md:hidden" />}</div>
+          <Brand className="text-center" />
+          <Skeleton className="size-11 justify-self-end rounded-full" />
+        </header>
+
+        {/* Anchored to the bottom like the message list, for short screens. */}
+        <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden">
+          <div className="mx-auto flex min-h-full w-full max-w-[700px] shrink-0 flex-col justify-end px-4 py-4">
+            {conversation ? <ConversationSkeleton /> : <EmptyChatSkeleton />}
+            <WakingUpHint visible={wakingUp} />
+          </div>
+        </div>
+
+        <ComposerSkeleton />
+      </div>
+    </div>
+  )
+}
