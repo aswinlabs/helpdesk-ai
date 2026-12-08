@@ -1,4 +1,5 @@
-export const REQUEST_TIMEOUT_MS = 10_000
+// Long enough for a cold start on a free-tier host.
+const DEFAULT_TIMEOUT_MS = 60_000
 
 export class ApiError extends Error {
   readonly status: number
@@ -29,26 +30,44 @@ function toApiError(status: number, body: unknown): ApiError {
   return new ApiError(status, 'UNKNOWN', `Unexpected response (${status})`)
 }
 
+interface RequestOptions {
+  method?: string
+  body?: unknown
+  signal?: AbortSignal
+  timeoutMs?: number
+}
+
 /** A caller abort rejects with the signal's own reason, never with an ApiError. */
-export async function request<T>(path: string, init: { signal?: AbortSignal } = {}): Promise<T> {
-  const timeout = new AbortController()
-  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS)
-  const signal = init.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
+export async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const body = init.body === undefined ? undefined : JSON.stringify(init.body)
+  // One controller for both the timeout and the caller: AbortSignal.any is missing before Safari 17.4.
+  const controller = new AbortController()
+  const forwardAbort = () => controller.abort()
+  if (init.signal?.aborted) forwardAbort()
+  else init.signal?.addEventListener('abort', forwardAbort)
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? DEFAULT_TIMEOUT_MS)
 
   let response: Response
   let text: string
   try {
-    response = await fetch(path, { credentials: 'include', signal })
+    response = await fetch(path, {
+      method: init.method ?? 'GET',
+      credentials: 'include',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body,
+      signal: controller.signal,
+    })
     text = await response.text()
   } catch {
     init.signal?.throwIfAborted()
-    if (timeout.signal.aborted) throw new ApiError(0, 'TIMEOUT', 'Request timed out')
+    if (controller.signal.aborted) throw new ApiError(0, 'TIMEOUT', 'Request timed out')
     throw new ApiError(0, 'NETWORK', 'Network request failed')
   } finally {
     clearTimeout(timer)
+    init.signal?.removeEventListener('abort', forwardAbort)
   }
 
-  const body = parseJson(text)
-  if (!response.ok || body === undefined) throw toApiError(response.status, body)
-  return body as T
+  const data = parseJson(text)
+  if (!response.ok || data === undefined) throw toApiError(response.status, data)
+  return data as T
 }

@@ -1,11 +1,45 @@
 import { ApiError } from '../api/http'
 
-const MESSAGES: Record<string, string> = {
-  NETWORK: "Can't reach the server. Check your connection and try again.",
-  TIMEOUT: 'The request took too long. Try again.',
+const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
+const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'BUSY'])
+
+export function isRetryable(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.code === 'AI_NOT_CONFIGURED') return false
+  return RETRYABLE_CODES.has(err.code) || err.status >= 500
 }
 
-export function describeError(err: unknown): string {
-  const message = err instanceof ApiError ? MESSAGES[err.code] : undefined
-  return message ?? 'Something went wrong. Please try again.'
+export function describeError(err: unknown, context?: 'sign-in'): string | null {
+  if (!(err instanceof ApiError)) return FALLBACK_MESSAGE
+
+  switch (err.code) {
+    case 'NETWORK':
+      return "Can't reach the server. Check your connection and try again."
+    case 'TIMEOUT':
+    case 'AI_TIMEOUT':
+      return 'The request took too long. Try again.'
+    case 'UNAUTHORIZED':
+      return context === 'sign-in' ? 'Invalid email or password.' : null
+    case 'EMAIL_TAKEN':
+      return 'That email already has an account.'
+    case 'VALIDATION_ERROR':
+      return err.message
+    case 'FORBIDDEN':
+      return "The server refused a request from this site."
+    case 'NOT_FOUND':
+      return "We couldn't find what you asked for."
+    case 'REQUEST_CONFLICT':
+      return 'That request was already used. Send your message again.'
+    case 'RATE_LIMITED':
+      return 'Too many attempts. Wait a few minutes.'
+    case 'BUSY':
+      return "We're busy right now. Try again in a minute."
+    case 'DAILY_LIMIT':
+      return "Today's message limit is used up. It resets at 00:00 UTC."
+    case 'CONVERSATION_FULL':
+      return 'This chat is full. Start a new one.'
+    case 'AI_NOT_CONFIGURED':
+      return "The assistant isn't available right now."
+    default:
+      return FALLBACK_MESSAGE
+  }
 }

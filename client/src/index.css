@@ -1,1 +1,73 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  --font-serif: 'Source Serif 4 Variable', Georgia, serif;
+
+  --color-page-1: #1d2b4f;
+  --color-page-2: #2b3e6b;
+  --color-page-3: #4b618a;
+  --color-page-4: #8698b3;
+  --color-action: #14204a;
+  --color-brand-end: #46557a;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+  --color-muted-light: #98a6be;
+  --color-subtle-light: #b4c0d4;
+  --color-accent-light: #94a3bd;
+  --color-surface-ink: #131b32;
+  --color-user: #d5e4f0;
+  --color-error: #b42318;
+  --color-error-surface: #fef3f2;
+  --color-error-dark: #ff6b57;
+  --color-error-dark-surface: #0e1426;
+}
+
+@layer base {
+  :root {
+    --bg-page: linear-gradient(
+      180deg,
+      var(--color-page-1) 0%,
+      var(--color-page-2) 38%,
+      var(--color-page-3) 72%,
+      var(--color-page-4) 100%
+    );
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--bg-page);
+    background-attachment: fixed;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(button):focus-visible {
+    outline: 2px solid var(--color-action);
+    outline-offset: 2px;
+  }
+
+  input:focus,
+  input:focus-visible {
+    outline: none;
+  }
+}
+
+@layer utilities {
+  .type-plan-title {
+    font-family: var(--font-sans);
+    font-size: 2.25rem;
+    font-weight: 600;
+    line-height: 2.5rem;
+    letter-spacing: -0.0275em;
+  }
+
+  .type-quote-serif {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 460;
+    line-height: 1.55;
+  }
+}
