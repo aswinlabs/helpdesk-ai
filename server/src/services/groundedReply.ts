@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_ASSISTANT_MESSAGE_CHARS } from "../models/Conversation.js";
-import { getKnowledge, HANDOFF_LINE, NO_INFO_LINE, REFUND_HELP_LINE, REFUSAL_LINE } from "../prompts/systemPrompt.js";
+import { getKnowledge, HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE, REFUSAL_LINE, TICKET_FORM_LINE } from "../prompts/systemPrompt.js";
 import { categoriesReply, getCatalog, productsReply, type Reply } from "./catalog.js";
 
 const requiredHeadings = [
@@ -28,7 +28,7 @@ const decisionSchema = z.discriminatedUnion("outcome", [
     outcome: z.enum(["answer", "partial"]),
     evidenceIds: z.array(z.string()).min(1).max(3),
   }),
-  z.strictObject({ outcome: z.enum(["abstain", "refuse", "handoff", "greet", "catalog", "refund_help"]) }),
+  z.strictObject({ outcome: z.enum(["abstain", "refuse", "handoff", "greet", "catalog", "refund_help", "refund_call", "no_call", "ticket_form"]) }),
   z.strictObject({ outcome: z.literal("products"), category: z.string() }),
 ]);
 
@@ -132,7 +132,10 @@ export function renderGroundedReply(rawReply: string): Reply {
   if (decision.outcome === "refuse") return { content: REFUSAL_LINE };
   if (decision.outcome === "greet") return { content: greetingLine };
   if (decision.outcome === "catalog") return categoriesReply();
-  if (decision.outcome === "refund_help") return { content: REFUND_HELP_LINE, ui: { type: "refund_help" } };
+  if (decision.outcome === "refund_help") return { content: REFUND_OFFER_LINE };
+  if (decision.outcome === "refund_call") return { content: REFUND_CALL_OFFER_LINE };
+  if (decision.outcome === "no_call") return { content: NO_CALL_LINE };
+  if (decision.outcome === "ticket_form") return { content: TICKET_FORM_LINE, ui: { type: "refund_help" } };
   if (decision.outcome === "products") return productsReply(decision.category) ?? fallback;
   if (!("evidenceIds" in decision)) return fallback;
 

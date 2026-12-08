@@ -5,7 +5,7 @@ import { createApp } from "../src/app.js";
 import { Conversation } from "../src/models/Conversation.js";
 import { Ticket } from "../src/models/Ticket.js";
 import { Usage } from "../src/models/Usage.js";
-import { HANDOFF_LINE, NO_INFO_LINE } from "../src/prompts/systemPrompt.js";
+import { HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE } from "../src/prompts/systemPrompt.js";
 import { getCatalog, parseCatalog } from "../src/services/catalog.js";
 import { testConfig } from "./setup.js";
 
@@ -108,8 +108,8 @@ describe("product cards", () => {
 
 describe("refund tickets", () => {
   async function offer() {
-    const context = await setup('{"outcome":"refund_help"}');
-    const res = await context.agent.post("/chat/send").send(send("Where is my refund?")).expect(200);
+    const context = await setup('{"outcome":"ticket_form"}');
+    const res = await context.agent.post("/chat/send").send(send("yes")).expect(200);
     const message = res.body.messages[1];
     expect(message.ui).toEqual({ type: "refund_help" });
     const body = {
@@ -120,6 +120,23 @@ describe("refund tickets", () => {
     };
     return { ...context, body };
   }
+
+  it("asks before showing the form", async () => {
+    const { agent } = await setup('{"outcome":"refund_help"}');
+    const res = await agent.post("/chat/send").send(send("Where is my refund?")).expect(200);
+    expect(res.body.messages[1].content).toBe(REFUND_OFFER_LINE);
+    expect(res.body.messages[1]).not.toHaveProperty("ui");
+  });
+
+  it.each([
+    ["refund_call", REFUND_CALL_OFFER_LINE],
+    ["no_call", NO_CALL_LINE],
+  ])("says calls can't be arranged for %s, without a form", async (outcome, line) => {
+    const { agent } = await setup(`{"outcome":"${outcome}"}`);
+    const res = await agent.post("/chat/send").send(send("Please call me")).expect(200);
+    expect(res.body.messages[1].content).toBe(line);
+    expect(res.body.messages[1]).not.toHaveProperty("ui");
+  });
 
   it("creates one ticket and shows it when the chat is reopened", async () => {
     const { agent, body } = await offer();

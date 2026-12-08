@@ -25,6 +25,14 @@ function Bubble({ role, children }: { role: ChatMessage['role']; children: strin
   )
 }
 
+function ActionIcon({ path }: { path: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d={path} />
+    </svg>
+  )
+}
+
 interface Props {
   messages: ChatMessage[]
   pending: PendingMessage | null
@@ -95,7 +103,8 @@ export default function MessageList({
                   ticketId={ui.ticketId}
                   session={session}
                   email={email}
-                  question={messages[index - 1]?.role === 'user' ? messages[index - 1].content : ''}
+                  question={messages.slice(0, index).filter((message) => message.role === 'user')
+                    .slice(-3).reverse().map((message) => message.content).join('\n')}
                 />
               )}
               {ui.type === 'categories' && (
@@ -112,13 +121,30 @@ export default function MessageList({
         </div>
 
         {pending?.status === 'failed' && (
-          <div
-            className="mt-2 flex flex-wrap items-center justify-end gap-x-3 self-end rounded-3xl bg-error-dark-surface/80 px-4 py-1 text-sm text-error-dark"
-          >
-            <span role="alert">{pending.error}</span>
-            {pending.retry && onRetry && <PillButton variant="text-light" onClick={onRetry}>Retry</PillButton>}
-            {onEdit && <PillButton variant="text-light" onClick={onEdit}>Edit message</PillButton>}
-          </div>
+          <>
+            {/* Editing acts on the message, so it sits under it. */}
+            {onEdit && (
+              <PillButton variant="text-light" icon className="self-end" aria-label="Edit message" title="Edit message" onClick={onEdit}>
+                <ActionIcon path="M10.75 2.75a1.75 1.75 0 0 1 2.5 2.5L5.5 13l-3.25.75L3 10.5zM9.5 4l2.5 2.5" />
+              </PillButton>
+            )}
+            {/* The error takes the place of the reply that did not arrive. */}
+            <div className="flex max-w-[85%] flex-col items-start self-start text-sm">
+              <div className="flex items-start gap-2 rounded-3xl bg-error-dark-surface/80 px-4 py-2 text-white">
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="mt-0.5 size-4 shrink-0 text-error-dark">
+                  <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M8 4.5v4M8 11v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+                <span role="alert" className="text-balance">{pending.error}</span>
+              </div>
+              {pending.retry && onRetry && (
+                <PillButton variant="text-light" className="gap-1.5 px-4" onClick={onRetry}>
+                  <ActionIcon path="M13 8a5 5 0 1 1-1.5-3.6M12 1.75V4.75H9" />
+                  Retry
+                </PillButton>
+              )}
+            </div>
+          </>
         )}
 
         {/* Always mounted so screen readers announce the status when it appears. */}

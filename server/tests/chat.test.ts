@@ -419,7 +419,7 @@ describe("Chat P0 & P1 (Pass 2: Tests 9–11 & Extras)", () => {
 describe("System Prompt & POST /chat/send Validation", () => {
   it("buildChatMessages keeps SYSTEM_PROMPT isolated as the first system message", () => {
     expect(getKnowledge("").length).toBeLessThan(5000);
-    expect(SYSTEM_PROMPT.length).toBeLessThan(10000);
+    expect(SYSTEM_PROMPT.length).toBeLessThan(11000);
     expect(getKnowledge("")).toContain(SUPPORT_EMAIL);
     expect(NO_INFO_LINE).toContain(SUPPORT_EMAIL);
     expect(NO_INFO_LINE).toBe("I don't have that information. Please contact our support team through the support portal or at support@northstar-demo.example, where a human agent can help.");
