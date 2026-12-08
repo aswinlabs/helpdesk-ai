@@ -890,11 +890,28 @@ describe("Chat sensitive data", () => {
     "My password is case-sensitive. Why can’t I sign in?",
     "I forgot my password for order NS-2026-AB1234-5678.",
   ])("answers an ordinary account-help message (case %#)", async (message) => {
-    const { app, fake } = makeTestApp({}, async () => '{"outcome":"answer","evidenceIds":["Account and login"]}');
+    const decision = '{"outcome":"answer","evidenceIds":["Account and login"]}';
+    const { app, fake } = makeTestApp({}, async ({ messages }) => {
+      expect(messages[0].content).toContain(`cannot sign in? Use ${decision}`);
+      return decision;
+    });
     const { agent } = await signupUser(app, "account-help@example.com");
     const response = await agent.post("/chat/send").send({ message, requestId: randomUUID() }).expect(200);
     expect(response.body.messages[1].content).toContain("use the support portal for account help");
     expect(fake.getCalls()).toBe(1);
+  });
+
+  it("uses the documented fallback for an unknown store warranty", async () => {
+    const { app } = makeTestApp({}, async ({ messages }) => {
+      expect(messages[0].content).toContain('undocumented warranty on a store product, emit {"outcome":"abstain"}');
+      return '{"outcome":"abstain"}';
+    });
+    const { agent } = await signupUser(app, "warranty-help@example.com");
+    const response = await agent.post("/chat/send").send({
+      message: "Is there a one-year manufacturer warranty on the Steel Bottle?",
+      requestId: randomUUID(),
+    }).expect(200);
+    expect(response.body.messages[1].content).toBe(NO_INFO_LINE);
   });
 
   it("drops a sensitive provider completion", async () => {
