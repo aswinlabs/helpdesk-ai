@@ -27,7 +27,7 @@ type PillTextareaProps = ComponentProps<'textarea'> & { endAdornment?: ReactNode
 /** Multi-line PillInput. Darker, to stay readable over the light foot of the page. */
 export function PillTextarea({ endAdornment, className = '', ...props }: PillTextareaProps) {
   return (
-    <div className="flex min-h-14 w-full items-end gap-1 rounded-[1.75rem] border border-white/15 bg-surface-ink/55 py-1.5 pr-1.5 pl-6 has-[textarea:focus]:border-white/40 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-surface-ink motion-safe:transition-colors">
+    <div className="flex min-h-14 w-full items-end gap-1 rounded-[1.75rem] border border-transparent bg-surface-ink/55 py-1.5 pr-1.5 pl-6 has-[textarea:focus]:border-white/20 has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-white/25 motion-safe:transition-colors">
       <textarea
         className={`resize-none self-center py-2.5 leading-6 ${textClasses} placeholder:text-slate-300 ${className}`}
         {...props}

@@ -94,13 +94,25 @@ export default function MessageList({ messages, pending, slow, onRetry, onEdit, 
         )}
 
         {/* Always mounted so screen readers announce the status when it appears. */}
-        <p
+        <div
           role="status"
-          className="mt-6 self-start rounded-full border border-white/25 bg-surface-ink/30 px-5 py-3 text-[15px] text-white empty:sr-only motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
+          className="mt-6 flex items-center gap-2.5 self-start rounded-full border border-white/25 bg-surface-ink/30 px-5 py-3 text-[15px] text-white empty:sr-only motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
         >
-          {pending?.status === 'sending' &&
-            (slow ? 'This is taking longer than usual…' : 'Finding your answer…')}
-        </p>
+          {pending?.status === 'sending' && (
+            <>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">
+                {[0, 150, 300].map((delayMs) => (
+                  <span
+                    key={delayMs}
+                    style={{ animationDelay: `${delayMs}ms` }}
+                    className="h-1.5 w-1.5 rounded-full bg-current opacity-70 motion-safe:animate-[typing-dot_1.2s_ease-in-out_infinite]"
+                  />
+                ))}
+              </span>
+              <span>{slow ? 'This is taking longer than usual…' : 'Finding your answer…'}</span>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )
