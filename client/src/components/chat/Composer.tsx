@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { MAX_MESSAGE_CHARS, prepareMessage } from '../../utils/chatMessage'
 import { PillButton, PillTextarea } from '../ui'
+import Disclaimer from './Disclaimer'
 
 const MAX_HEIGHT_PX = 160
 
@@ -102,10 +103,7 @@ export default function Composer({
       {length > MAX_MESSAGE_CHARS - 200 && (
         <p className="mt-1 text-right text-xs text-surface-ink">{length} / {MAX_MESSAGE_CHARS}</p>
       )}
-      <p className="mt-2 text-center text-xs text-surface-ink">
-        AI can be wrong and can't see your orders or account. Don't share sensitive details;
-        messages go to an external AI provider.
-      </p>
+      <Disclaimer />
     </div>
   )
 }

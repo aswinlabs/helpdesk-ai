@@ -1,5 +1,6 @@
 import { useLocation } from 'react-router'
-import { AuthPage, WakingUpHint } from './components/auth'
+import { AuthPage } from './components/auth'
+import SessionSkeleton from './components/SessionSkeleton'
 import { ErrorBanner } from './components/ui'
 import { useAuth, type AuthMode } from './hooks/useAuth'
 import AppRoutes from './routes/AppRoutes'
@@ -11,14 +12,7 @@ function App() {
   const { session, wakingUp, retrySession } = auth
 
   if (session.status === 'loading') {
-    return (
-      <AuthPage>
-        <p role="status" className="text-center text-sm text-slate-200">
-          Checking your session…
-        </p>
-        <WakingUpHint visible={wakingUp} />
-      </AuthPage>
-    )
+    return <SessionSkeleton pathname={pathname} wakingUp={wakingUp} />
   }
 
   if (session.status === 'failed') {

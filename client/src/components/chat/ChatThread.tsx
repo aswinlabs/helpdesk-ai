@@ -4,6 +4,7 @@ import { useChat, type ChatSession, type PendingMessage } from '../../hooks/useC
 import { useSlowRequest } from '../../hooks/useSlowRequest'
 import { mergeMessages } from '../../utils/chatMessage'
 import { ErrorBanner, PillButton } from '../ui'
+import { ConversationSkeleton } from './ChatSkeletons'
 import Composer from './Composer'
 import EmptyChat from './EmptyChat'
 import MessageList from './MessageList'
@@ -88,9 +89,10 @@ export default function ChatThread({
               }}
             />
           ) : load.status === 'loading' ? (
-            <p role="status" className="m-auto text-sm text-slate-200">
-              Loading conversation…
-            </p>
+            <>
+              <p role="status" className="sr-only">Loading conversation…</p>
+              <ConversationSkeleton />
+            </>
           ) : (
             <div className="my-auto flex flex-col items-center gap-3">
               <ErrorBanner

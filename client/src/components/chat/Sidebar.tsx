@@ -1,6 +1,7 @@
 import type { Ref } from 'react'
 import type { ConversationSummary } from '../../api'
 import { ErrorBanner, PillButton } from '../ui'
+import { HistorySkeleton } from './ChatSkeletons'
 
 /** The time for today, otherwise the date. */
 function formatWhen(iso: string) {
@@ -70,6 +71,7 @@ export default function Sidebar({
           <ErrorBanner message={error.message} onRetry={error.retry ? onRefresh : undefined} />
         )}
         <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pb-32 [mask-image:linear-gradient(to_bottom,black_calc(100%-9rem),transparent)] md:pb-8 md:[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]">
+          {!conversations && !error && <HistorySkeleton />}
           {conversations?.map(({ id, title, updatedAt }) => (
             <li key={id}>
               <PillButton
