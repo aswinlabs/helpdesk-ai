@@ -46,12 +46,15 @@ export default function AuthForm({
   const passwordInvalid = error?.invalid === 'password' || error?.invalid === 'both'
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
+  const retryRef = useRef<HTMLButtonElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
 
   // The submit button is disabled while pending, which drops focus to the page.
   useEffect(() => {
     if (busy || !error || document.activeElement !== document.body) return
-    const field = error.invalid === 'email' ? emailRef : passwordRef
-    field.current?.focus()
+    if (error.invalid === 'email') emailRef.current?.focus()
+    else if (error.invalid) passwordRef.current?.focus()
+    else (retryRef.current ?? submitRef.current)?.focus()
   }, [busy, error])
 
   return (
@@ -80,6 +83,8 @@ export default function AuthForm({
             id={ERROR_ID}
             message={error.message}
             onRetry={error.retry ? onSubmit : undefined}
+            retrying={busy}
+            retryRef={retryRef}
           />
         )}
 
@@ -151,25 +156,42 @@ export default function AuthForm({
                   </svg>
                 </PillButton>
                 <PillButton
+                  ref={submitRef}
                   type="submit"
                   variant="surface"
                   icon
                   aria-label={busy ? pendingLabel : submitLabel}
                   disabled={!canSubmit}
                 >
-                  <svg
-                    aria-hidden="true"
-                    width="17"
-                    height="17"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M5 12h14m-6-6 6 6-6 6" />
-                  </svg>
+                  {busy ? (
+                    <svg
+                      aria-hidden="true"
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      className="motion-safe:animate-spin"
+                    >
+                      <path d="M12 3a9 9 0 1 0 9 9" />
+                    </svg>
+                  ) : (
+                    <svg
+                      aria-hidden="true"
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M5 12h14m-6-6 6 6-6 6" />
+                    </svg>
+                  )}
                 </PillButton>
               </>
             }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { createRequestId, MAX_MESSAGE_CHARS, prepareMessage } from './chatMessage'
+import type { ChatMessage } from '../api'
+import { createRequestId, MAX_MESSAGE_CHARS, mergeMessages, prepareMessage } from './chatMessage'
 
 describe('prepareMessage', () => {
   it('trims and removes control characters but keeps new lines and tabs', () => {
@@ -35,5 +36,14 @@ describe('createRequestId', () => {
     const ids = Array.from({ length: 50 }, createRequestId)
     expect(ids.every((id) => z.uuidv4().safeParse(id).success)).toBe(true)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('mergeMessages', () => {
+  it('keeps a reopened thread’s loaded messages and appends its newly saved reply once', () => {
+    const first: ChatMessage = { id: '1', role: 'user', content: 'Hello', createdAt: 'now' }
+    const reply: ChatMessage = { id: '2', role: 'assistant', content: 'Hi', createdAt: 'now' }
+    expect(mergeMessages([first], [first, reply])).toEqual([first, reply])
+    expect(mergeMessages([first, reply], [first, reply])).toEqual([first, reply])
   })
 })

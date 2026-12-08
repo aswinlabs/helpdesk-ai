@@ -1,4 +1,13 @@
+import type { ChatMessage } from '../api'
+
 export const MAX_MESSAGE_CHARS = 2000
+
+/** A history load can already contain messages returned by an in-flight send. */
+export function mergeMessages(history: ChatMessage[], replies: ChatMessage[]): ChatMessage[] {
+  if (!replies.length) return history
+  const savedIds = new Set(history.map(({ id }) => id))
+  return [...history, ...replies.filter(({ id }) => !savedIds.has(id))]
+}
 
 // Same set the server strips: tab, line feed and carriage return are kept.
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g

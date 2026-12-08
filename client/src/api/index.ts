@@ -98,8 +98,13 @@ function readSummary(value: unknown): ConversationSummary {
   return { id: readString(id), title: readString(title), updatedAt: readString(updatedAt) }
 }
 
+// Longer than the server's 30 s wait for the AI.
+const SEND_TIMEOUT_MS = 45_000
+const HISTORY_TIMEOUT_MS = 15_000
+
 export function sendMessage(body: SendMessageInput) {
-  return request<unknown>('/chat/send', { method: 'POST', body }).then((response) => {
+  const init = { method: 'POST', body, timeoutMs: SEND_TIMEOUT_MS }
+  return request<unknown>('/chat/send', init).then((response) => {
     const { conversationId, title, messages } = readObject(response)
     return {
       conversationId: readString(conversationId),
@@ -110,13 +115,15 @@ export function sendMessage(body: SendMessageInput) {
 }
 
 export function listConversations(init?: { signal?: AbortSignal }) {
-  return request<unknown>('/chat/history', init).then((response) =>
+  const options = { ...init, timeoutMs: HISTORY_TIMEOUT_MS }
+  return request<unknown>('/chat/history', options).then((response) =>
     readList(readObject(response).conversations, readSummary),
   )
 }
 
 export function getConversation(id: string, init?: { signal?: AbortSignal }) {
-  return request<unknown>(`/chat/history/${encodeURIComponent(id)}`, init).then(
+  const options = { ...init, timeoutMs: HISTORY_TIMEOUT_MS }
+  return request<unknown>(`/chat/history/${encodeURIComponent(id)}`, options).then(
     (response): Conversation => {
       const conversation = readObject(readObject(response).conversation)
       return { ...readSummary(conversation), messages: readList(conversation.messages, readMessage) }

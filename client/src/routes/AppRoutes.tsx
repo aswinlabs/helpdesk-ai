@@ -2,16 +2,19 @@ import { Navigate, Outlet, Route, Routes } from 'react-router'
 import type { AuthUser } from '../api'
 import { AuthForm, AuthPage } from '../components/auth'
 import type { AuthFormProps } from '../components/auth/AuthForm'
-import HomePage from '../components/home/HomePage'
+import ChatPage, { type ChatPageProps } from '../components/chat/ChatPage'
 import { RequireAuth, RequireGuest } from './AuthGuards'
 
-interface AppRoutesProps {
+interface AppRoutesProps extends Omit<ChatPageProps, 'user' | 'moveFocus'> {
   user: AuthUser | null
   form: AuthFormProps
-  onSignOut: () => void
 }
 
-export default function AppRoutes({ user, form, onSignOut }: AppRoutesProps) {
+export default function AppRoutes({
+  user,
+  form,
+  ...chatProps
+}: AppRoutesProps) {
   const authForm = <AuthForm {...form} />
 
   return (
@@ -30,20 +33,23 @@ export default function AppRoutes({ user, form, onSignOut }: AppRoutesProps) {
       </Route>
 
       <Route element={<RequireAuth signedIn={user !== null} />}>
+        {/* One ChatPage for both paths, so the first reply does not remount it. */}
         <Route
-          path="/"
           element={
             user && (
-              <HomePage
+              <ChatPage
+                // A different account never sees the previous one's messages.
+                key={user.id}
                 user={user}
-                busy={form.busy}
                 moveFocus={form.moveFocus}
-                error={form.error}
-                onSignOut={onSignOut}
+                {...chatProps}
               />
             )
           }
-        />
+        >
+          <Route path="/" element={null} />
+          <Route path="/c/:id" element={null} />
+        </Route>
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
