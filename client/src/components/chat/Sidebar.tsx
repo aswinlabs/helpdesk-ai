@@ -1,6 +1,6 @@
 import type { Ref } from 'react'
 import type { ConversationSummary } from '../../api'
-import { ErrorBanner, PillButton } from '../ui'
+import { ErrorBanner, PillButton, Skeleton } from '../ui'
 import { HistorySkeleton } from './ChatSkeletons'
 
 /** The time for today, otherwise the date. */
@@ -112,6 +112,23 @@ export default function Sidebar({
         </svg>
         <span>New chat</span>
       </PillButton>
+    </div>
+  )
+}
+
+export function SidebarSkeleton() {
+  return (
+    <div className="hidden w-[min(22rem,46vw)] shrink-0 md:block xl:w-[min(24rem,40vw)]">
+      <div className="m-3 mr-0 flex h-[calc(100%-1.5rem)] flex-col gap-3 rounded-3xl border border-white/10 bg-surface-ink/60 p-4">
+        <div className="flex h-11 items-center justify-between px-2">
+          <Skeleton className="h-4 w-12 rounded-full" />
+          <Skeleton className="-mr-2 size-11 rounded-full" />
+        </div>
+        <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
+          <HistorySkeleton />
+        </ul>
+        <Skeleton className="h-11 shrink-0 rounded-2xl" />
+      </div>
     </div>
   )
 }
