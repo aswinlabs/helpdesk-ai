@@ -112,14 +112,22 @@ export default function ChatPage({
         <dialog
           ref={mobileDrawer}
           aria-label="Chats"
+          {...({ closedby: 'any' } as Record<string, string>)}
           className="m-0 h-dvh max-h-none w-[75vw] max-w-88 bg-transparent p-0 text-slate-100 backdrop:bg-linear-to-r backdrop:from-surface-ink/90 backdrop:via-surface-ink/70 backdrop:to-surface-ink/25 backdrop:backdrop-blur-md md:hidden motion-safe:transition-[translate,display,overlay] motion-safe:transition-discrete motion-safe:duration-300 motion-safe:-translate-x-full motion-safe:[&[open]]:translate-x-0 motion-safe:starting:[&[open]]:-translate-x-full"
           onClick={(event) => {
             if (event.target !== event.currentTarget) return
-            const { left, right } = event.currentTarget.getBoundingClientRect()
-            if (event.clientX < left || event.clientX >= right) event.currentTarget.close()
+            const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+            if (
+              event.clientX < left ||
+              event.clientX >= right ||
+              event.clientY < top ||
+              event.clientY >= bottom
+            ) {
+              event.currentTarget.close()
+            }
           }}
         >
-          <Sidebar {...sidebar} />
+          <Sidebar {...sidebar} onCollapse={() => mobileDrawer.current?.close()} />
         </dialog>
       )}
 

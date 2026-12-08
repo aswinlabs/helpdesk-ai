@@ -42,6 +42,7 @@ describe('chat API', () => {
 
   it.each([
     null,
+    [],
     {},
     { conversations: {} },
     { conversations: [null] },

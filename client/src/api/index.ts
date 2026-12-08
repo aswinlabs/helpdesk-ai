@@ -67,7 +67,7 @@ function unexpectedChatResponse() {
 }
 
 function readObject(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) throw unexpectedChatResponse()
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw unexpectedChatResponse()
   return value as Record<string, unknown>
 }
 

@@ -28,9 +28,20 @@ const emptySends: ThreadSends = { replies: [], pending: null }
 export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired, onSaved, onCreated }: SendOptions) {
   const [threads, setThreads] = useState(() => new Map<string, ThreadSends>())
   const busyThreads = useRef(new Set<string>())
+  const mounted = useRef(true)
+  const verify = useEffectEvent(verifySession)
+  const isCurrent = useEffectEvent(isSessionCurrent)
+  const expire = useEffectEvent(onSessionExpired)
+  const handleSaved = useEffectEvent(onSaved)
+  const handleCreated = useEffectEvent(onCreated)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   function send(thread: string, input: SendMessageInput) {
-    if (busyThreads.current.has(thread) || !isSessionCurrent()) return false
+    if (busyThreads.current.has(thread) || !isCurrent()) return false
     busyThreads.current.add(thread)
     setThreads((previous) => new Map(previous).set(thread, {
       ...(previous.get(thread) ?? emptySends),
@@ -40,11 +51,12 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
     async function deliver() {
       let posted = false
       try {
-        if (!await verifySession() || !isSessionCurrent()) return
+        if (!await verify() || !mounted.current || !isCurrent()) return
         posted = true
         const reply = await sendMessage(input)
-        if (!isSessionCurrent() || !await verifySession(true) || !isSessionCurrent()) return
+        if (!mounted.current || !isCurrent() || !await verify(true) || !mounted.current || !isCurrent()) return
 
+        const createdId = reply.conversationId.toLowerCase()
         setThreads((previous) => {
           const current = previous.get(thread) ?? emptySends
           const saved: ThreadSends = {
@@ -52,15 +64,15 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
             pending: null,
           }
           const next = new Map(previous).set(thread, saved)
-          if (!input.conversationId) next.set(reply.conversationId, saved)
+          if (!input.conversationId) next.set(createdId, saved)
           return next
         })
-        onSaved()
-        if (!input.conversationId) onCreated(thread, reply.conversationId)
+        handleSaved()
+        if (!input.conversationId) handleCreated(thread, createdId)
       } catch (err) {
-        if (!isSessionCurrent()) return
+        if (!mounted.current || !isCurrent()) return
         if (err instanceof ApiError && err.status === 401) {
-          onSessionExpired()
+          expire()
           return
         }
 

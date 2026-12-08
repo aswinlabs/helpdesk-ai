@@ -54,7 +54,7 @@ export default function MessageList({ messages, pending, slow, onRetry, onEdit, 
   // A phone keyboard or rotation resizes the list; stay on the latest message.
   useEffect(() => {
     const element = scroller.current
-    if (!element) return
+    if (!element || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       if (atBottom.current) element.scrollTop = element.scrollHeight
     })
@@ -96,20 +96,17 @@ export default function MessageList({ messages, pending, slow, onRetry, onEdit, 
         {/* Always mounted so screen readers announce the status when it appears. */}
         <div
           role="status"
-          className="mt-6 flex items-center gap-2.5 self-start rounded-full border border-white/25 bg-surface-ink/30 px-5 py-3 text-[15px] text-white empty:sr-only motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
+          className="mt-4 flex items-center gap-3 self-start px-2 py-1 text-[0.9375rem] text-white/85 empty:sr-only motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
         >
           {pending?.status === 'sending' && (
             <>
-              <span aria-hidden="true" className="inline-flex items-center gap-1">
-                {[0, 150, 300].map((delayMs) => (
-                  <span
-                    key={delayMs}
-                    style={{ animationDelay: `${delayMs}ms` }}
-                    className="h-1.5 w-1.5 rounded-full bg-current opacity-70 motion-safe:animate-[typing-dot_1.2s_ease-in-out_infinite]"
-                  />
-                ))}
+              <span
+                aria-hidden="true"
+                className="size-3 shrink-0 rounded-full bg-white motion-safe:animate-[typing-pulse_1.4s_ease-in-out_infinite]"
+              />
+              <span className="motion-safe:bg-[linear-gradient(110deg,rgba(255,255,255,0.6)_35%,rgba(255,255,255,1)_50%,rgba(255,255,255,0.6)_65%)] motion-safe:bg-[length:220%_100%] motion-safe:bg-clip-text motion-safe:text-transparent motion-safe:animate-[typing-shimmer_2s_linear_infinite]">
+                {slow ? 'This is taking longer than usual…' : 'Finding your answer…'}
               </span>
-              <span>{slow ? 'This is taking longer than usual…' : 'Finding your answer…'}</span>
             </>
           )}
         </div>

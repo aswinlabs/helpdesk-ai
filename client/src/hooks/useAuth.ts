@@ -71,10 +71,16 @@ export function useAuth(mode: AuthMode = 'sign-in') {
   const submitting = useRef(false)
   const loggingOut = useRef(false)
   const sessionCheck = useRef<{ user: AuthUser; result: Promise<boolean>; pending: boolean } | null>(null)
+  const mounted = useRef(true)
   const user = session.status === 'signed-in' ? session.user : null
   // True once the user has signed in or out, so a page load never moves focus.
   const [moveFocus, setMoveFocus] = useState(false)
   const wakingUp = useSlowRequest(session.status === 'loading' || busy)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -139,6 +145,7 @@ export function useAuth(mode: AuthMode = 'sign-in') {
       const authenticate = mode === 'sign-in' ? login : signup
       await withAuthLock(async () => {
         const { user } = await authenticate(validated.data)
+        if (!mounted.current) return
         sessionMarker.current = notifySessionChange()
         activeUser.current = user
         setError(null)
@@ -150,11 +157,12 @@ export function useAuth(mode: AuthMode = 'sign-in') {
         navigate(returnTo ?? '/', { replace: true })
       })
     } catch (err) {
+      if (!mounted.current) return
       const message = describeError(err, mode === 'sign-in' ? mode : undefined)
       if (message) setError({ message, retry: isRetryable(err), invalid: invalidFields(err) })
     } finally {
       submitting.current = false
-      setBusy(false)
+      if (mounted.current) setBusy(false)
     }
   }
 
@@ -233,19 +241,20 @@ export function useAuth(mode: AuthMode = 'sign-in') {
     setSignOutError(null)
     try {
       await withAuthLock(async () => {
-        if (!await verifySession(true) || !isSessionCurrent()) return
+        if (!await verifySession(true) || !mounted.current || !isSessionCurrent()) return
         await logout()
+        if (!mounted.current) return
         sessionMarker.current = notifySessionChange()
         expireSession()
       })
     } catch (err) {
-      if (!isSessionCurrent()) return
+      if (!mounted.current || !isSessionCurrent()) return
       const message = describeError(err)
       if (message) setSignOutError({ message, retry: isRetryable(err) })
       else expireSession()
     } finally {
       loggingOut.current = false
-      if (isSessionCurrent()) setSigningOut(false)
+      if (mounted.current && isSessionCurrent()) setSigningOut(false)
     }
   }
 
