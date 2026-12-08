@@ -1,10 +1,12 @@
 import { PillButton, Skeleton } from '../ui'
 
 const STARTERS = [
+  'I need a refund',
+  'How do I track my delivery?',
   'What is the return window?',
   'How long does standard shipping take?',
   'Which payment methods do you accept?',
-  'When is support open?',
+  'Tell me about your products?',
 ]
 
 export default function EmptyChat({ onAsk }: { onAsk: (question: string) => void }) {

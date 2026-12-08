@@ -15,7 +15,7 @@ interface Props {
   ticketId?: string
   session: ChatSession
   email: string
-  /** The message that asked for help; it can supply the order number. */
+  /** The customer's recent messages, newest first; they can supply the order number. */
   question: string
 }
 

@@ -95,7 +95,8 @@ export default function MessageList({
                   ticketId={ui.ticketId}
                   session={session}
                   email={email}
-                  question={messages[index - 1]?.role === 'user' ? messages[index - 1].content : ''}
+                  question={messages.slice(0, index).filter((message) => message.role === 'user')
+                    .slice(-3).reverse().map((message) => message.content).join('\n')}
                 />
               )}
               {ui.type === 'categories' && (
