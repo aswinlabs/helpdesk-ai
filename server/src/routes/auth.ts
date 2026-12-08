@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { isHttpsOrigin, type AppConfig } from "../config/env.js";
 import { AppError } from "../lib/AppError.js";
+import { isDuplicateKeyError } from "../lib/isDuplicateKeyError.js";
 import { requireAuth } from "../middleware/auth.js";
 import { User, type UserDoc } from "../models/User.js";
 
@@ -44,7 +45,7 @@ function sendAuthResponse(
   config: AppConfig,
   cookieOpts: CookieOptions
 ): void {
-  const token = jwt.sign({ sub: user._id.toString() }, config.JWT_SECRET, {
+  const token = jwt.sign({ sub: user._id.toString(), tv: user.tokenVersion ?? 0 }, config.JWT_SECRET, {
     algorithm: "HS256",
     expiresIn: Math.floor(config.JWT_TTL_MS / 1000),
   });
@@ -63,10 +64,6 @@ function createAuthLimiter(maxAttempts: number, skipSuccessfulRequests: boolean)
       next(new AppError(429, "RATE_LIMITED", "Too many attempts, please try again later"));
     },
   });
-}
-
-function isDuplicateKeyError(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "code" in err && (err as { code?: unknown }).code === 11000;
 }
 
 /** Auth routes: signup, login, logout, and current user (/auth/me). */
@@ -122,22 +119,15 @@ export function createAuthRouter(config: AppConfig): Router {
     }
   });
 
-  router.post("/logout", (_req, res) => {
+  router.post("/logout", requireAuth(config.JWT_SECRET, true), async (req, res) => {
+    if (req.user) await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
     const { maxAge: _maxAge, ...clearOpts } = cookieOpts;
     res.clearCookie("token", clearOpts);
     res.status(200).json({ ok: true });
   });
 
-  router.get("/me", requireAuth(config.JWT_SECRET), async (req, res, next) => {
-    try {
-      const user = await User.findById(req.userId);
-      if (!user) {
-        throw new AppError(401, "UNAUTHORIZED", "Authentication required");
-      }
-      res.status(200).json({ user: serializeUser(user) });
-    } catch (err) {
-      next(err);
-    }
+  router.get("/me", requireAuth(config.JWT_SECRET), (req, res) => {
+    res.status(200).json({ user: serializeUser(req.user!) });
   });
 
   return router;

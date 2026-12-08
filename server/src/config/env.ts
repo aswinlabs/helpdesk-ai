@@ -10,16 +10,16 @@ const DURATION_MULTIPLIERS = {
 } as const;
 
 /** Parse duration strings like "24h", "30m", "7d" into milliseconds. */
-export function parseDurationMs(value: string): number {
+function parseDurationMs(value: string): number {
   const match = /^(\d+)(s|m|h|d)$/.exec(value.trim());
   if (!match) {
-    throw new Error(`Invalid duration format: "${value}" (expected e.g. 24h, 30m)`);
+    throw new Error("JWT_EXPIRES_IN must use a duration like 24h or 30m");
   }
-  const amount = Number(match[1]);
-  if (amount <= 0) {
-    throw new Error(`Duration must be positive: "${value}"`);
+  const durationMs = Number(match[1]) * DURATION_MULTIPLIERS[match[2] as keyof typeof DURATION_MULTIPLIERS];
+  if (durationMs <= 0 || !Number.isSafeInteger(durationMs)) {
+    throw new Error("JWT_EXPIRES_IN must be a positive duration within the safe integer range in milliseconds");
   }
-  return amount * DURATION_MULTIPLIERS[match[2] as keyof typeof DURATION_MULTIPLIERS];
+  return durationMs;
 }
 
 /** Case-insensitive check for HTTPS origin URLs. */
@@ -35,34 +35,42 @@ function getMongoDbName(uri: string): string {
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-    PORT: z.coerce.number().int().positive().default(3000),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
     JWT_EXPIRES_IN: z.string().min(1).default("24h"),
-    APP_ORIGIN: z
-      .string()
-      .url("APP_ORIGIN must be a valid URL")
-      .refine((val) => {
-        const protocol = new URL(val).protocol;
-        return protocol === "http:" || protocol === "https:";
-      }, "APP_ORIGIN must use http or https"),
+    APP_ORIGIN: z.url({ protocol: /^https?$/, error: "APP_ORIGIN must be a valid HTTP or HTTPS URL" }),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
 
-    AI_BASE_URL: z.string().url().default("https://api.groq.com/openai/v1"),
+    AI_BASE_URL: z.string().url().refine((value) => {
+      const url = URL.parse(value);
+      return url !== null && !/[?#]/.test(value) && (
+        url.protocol === "https:" ||
+        (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+      );
+    }, "AI_BASE_URL must use HTTPS or loopback HTTP, with no query or fragment").default("https://api.groq.com/openai/v1"),
     AI_API_KEY: z.string().optional().default(""),
     AI_MODEL: z.string().min(1).default("openai/gpt-oss-20b"),
     AI_MAX_COMPLETION_TOKENS: z.coerce.number().int().positive().default(1024),
     AI_REASONING_EFFORT: z.string().optional().default(""),
-    AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
     USER_DAILY_LIMIT: z.coerce.number().int().positive().default(10),
     GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(40),
   })
   .superRefine((data, ctx) => {
-    if (isHttpsOrigin(data.APP_ORIGIN) && data.JWT_SECRET === DEV_JWT_SECRET) {
+    if (data.NODE_ENV === "production" && data.JWT_SECRET.length >= 32 && data.JWT_SECRET.trim().length < 32) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["JWT_SECRET"],
-        message: "JWT_SECRET must not use the dev default when APP_ORIGIN is HTTPS",
+        message: "JWT_SECRET must be at least 32 characters",
+      });
+    }
+
+    if ((data.NODE_ENV === "production" || isHttpsOrigin(data.APP_ORIGIN)) && data.JWT_SECRET.trim() === DEV_JWT_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["JWT_SECRET"],
+        message: "JWT_SECRET must not use the dev default in production or when APP_ORIGIN is HTTPS",
       });
     }
 
@@ -73,7 +81,7 @@ const envSchema = z
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["MONGODB_URI"],
-            message: `Test database name must end with "_test" (got "${dbName}")`,
+            message: 'Test database name must end with "_test"',
           });
         }
       } catch {
