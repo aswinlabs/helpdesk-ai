@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { login, logout, me, signup, type AuthUser } from '../api'
 import { ApiError } from '../api/http'
-import { chatReturnTo } from '../routes/chatReturnTo'
 import { describeError, isRetryable } from '../utils/errors'
 import { sanitizeEmailInput, validateAuthCredentials } from '../utils/validation'
 import { useSlowRequest } from './useSlowRequest'
@@ -55,8 +54,6 @@ function invalidFields(err: unknown): FormError['invalid'] {
 
 export function useAuth(mode: AuthMode = 'sign-in') {
   const navigate = useNavigate()
-  const { state } = useLocation()
-  const returnTo = chatReturnTo(state?.returnTo)
   const [session, setSession] = useState<Session>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [email, setEmail] = useState('')
@@ -124,7 +121,7 @@ export function useAuth(mode: AuthMode = 'sign-in') {
   }
 
   function changeMode() {
-    navigate(mode === 'sign-in' ? '/signup' : '/login', { state: { returnTo } })
+    navigate(mode === 'sign-in' ? '/signup' : '/login')
   }
 
   const canSubmit = !busy && email.trim() !== '' && password !== ''
@@ -154,7 +151,7 @@ export function useAuth(mode: AuthMode = 'sign-in') {
         setEmail('')
         setPassword('')
         setShowPassword(false)
-        navigate(returnTo ?? '/', { replace: true })
+        navigate('/', { replace: true })
       })
     } catch (err) {
       if (!mounted.current) return

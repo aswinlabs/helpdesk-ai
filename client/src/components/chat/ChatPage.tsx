@@ -127,7 +127,7 @@ export default function ChatPage({
             }
           }}
         >
-          <Sidebar {...sidebar} onCollapse={() => mobileDrawer.current?.close()} />
+          <Sidebar {...sidebar} />
         </dialog>
       )}
 
