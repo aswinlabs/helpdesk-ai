@@ -1,12 +1,132 @@
+import { gzipSync } from "node:zlib";
+import bcrypt from "bcryptjs";
+import cookieParser from "cookie-parser";
+import express from "express";
 import jwt from "jsonwebtoken";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { parseEnv } from "../src/config/env.js";
+import { requireAuth } from "../src/middleware/auth.js";
 import { User } from "../src/models/User.js";
-import { testConfig } from "./setup.js";
+import { assertSafeTestDatabase, testConfig } from "./setup.js";
 
 const app = createApp({ config: testConfig });
+
+describe("Session revocation", () => {
+  const password = "session-test-password";
+  const protectedPaths = ["/auth/me", "/chat/history"];
+
+  async function login(email: string) {
+    const response = await request(app).post("/auth/login").send({ email, password }).expect(200);
+    return response.get("Set-Cookie")![0].split(";")[0];
+  }
+
+  async function createSession(email: string) {
+    const signup = await request(app).post("/auth/signup").send({ email, password }).expect(201);
+    return { cookie: await login(email), user: signup.body.user };
+  }
+
+  async function expectLogout(cookie?: string) {
+    const logout = request(app).post("/auth/logout");
+    if (cookie) logout.set("Cookie", cookie);
+    const response = await logout.expect(200, { ok: true });
+    expect(response.get("Set-Cookie")?.[0]).toMatch(/^token=;.*Expires=Thu, 01 Jan 1970/);
+  }
+
+  it("(b) rejects the same login token on both routes after logout", async () => {
+    const email = "revoked@example.com";
+    const { cookie } = await createSession(email);
+    for (const path of protectedPaths) await request(app).get(path).set("Cookie", cookie).expect(200);
+
+    await expectLogout(cookie);
+    for (const path of protectedPaths) {
+      expect.soft((await request(app).get(path).set("Cookie", cookie)).status, path).toBe(401);
+    }
+
+    const renewed = await login(email);
+    for (const path of protectedPaths) {
+      await request(app).get(path).set("Cookie", renewed).expect(200);
+      expect.soft((await request(app).get(path).set("Cookie", cookie)).status, path).toBe(401);
+    }
+
+    await expectLogout(cookie);
+    await request(app).get("/auth/me").set("Cookie", renewed).expect(200);
+  });
+
+  it("(e) revokes user A while preserving user B's session", async () => {
+    const a = await createSession("logout-a@example.com");
+    const b = await createSession("logout-b@example.com");
+    await expectLogout(a.cookie);
+
+    for (const path of protectedPaths) {
+      expect.soft((await request(app).get(path).set("Cookie", a.cookie)).status, path).toBe(401);
+      await request(app).get(path).set("Cookie", b.cookie).expect(200);
+    }
+  });
+
+  it("clears the cookie for missing and invalid tokens", async () => {
+    await expectLogout();
+    await expectLogout("token=invalid");
+  });
+
+  it("accepts and revokes a legacy version-zero session", async () => {
+    const email = "legacy-session@example.com";
+    const { user } = await createSession(email);
+    await User.collection.updateOne({ email }, { $unset: { tokenVersion: "" } });
+    const legacyToken = jwt.sign({ sub: user.id }, testConfig.JWT_SECRET, {
+      algorithm: "HS256",
+      expiresIn: "1h",
+    });
+    const cookie = `token=${legacyToken}`;
+    await request(app).get("/auth/me").set("Cookie", cookie).expect(200);
+    await expectLogout(cookie);
+    await request(app).get("/auth/me").set("Cookie", cookie).expect(401);
+    expect((await User.findOne({ email }))?.tokenVersion).toBe(1);
+  });
+
+  it("passes a user without a password hash and preserves the public user payload", async () => {
+    const { cookie, user } = await createSession("session-projection@example.com");
+    const probe = express();
+    const authenticatedUser = vi.fn();
+    probe.use(cookieParser(), requireAuth(testConfig.JWT_SECRET), (req, res) => {
+      authenticatedUser(req.user);
+      res.sendStatus(204);
+    });
+    await request(probe).get("/").set("Cookie", cookie).expect(204);
+    expect(authenticatedUser).toHaveBeenCalledWith(expect.objectContaining({ email: user.email }));
+    expect(authenticatedUser.mock.calls[0][0].toObject()).not.toHaveProperty("passwordHash");
+    await request(app).get("/auth/me").set("Cookie", cookie).expect(200, { user });
+
+    const lookup = vi.spyOn(User.collection, "findOne");
+    try {
+      await request(app).get("/chat/history").set("Cookie", cookie).expect(200);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(lookup.mock.calls[0][1]?.projection).toMatchObject({ passwordHash: 0 });
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it("keeps a session retryable when the logout update fails", async () => {
+    const { cookie } = await createSession("retry-logout@example.com");
+    const update = vi.spyOn(User, "updateOne").mockRejectedValueOnce(new Error("fixture-sensitive-reason"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await request(app).post("/auth/logout").set("Cookie", cookie).expect(500, {
+        error: { code: "INTERNAL_ERROR", message: "Something went wrong" },
+      });
+      expect(response.get("Set-Cookie")).toBeUndefined();
+      expect(log).toHaveBeenCalled();
+      expect(JSON.stringify(log.mock.calls)).not.toContain("fixture-sensitive-reason");
+      expect(JSON.stringify(log.mock.calls)).not.toContain(cookie);
+      await request(app).get("/auth/me").set("Cookie", cookie).expect(200);
+    } finally {
+      update.mockRestore();
+      log.mockRestore();
+    }
+  });
+});
 
 describe("Health & Auth P0", () => {
   it("GET /health returns 200 with aiConfigured and db status", async () => {
@@ -66,21 +186,44 @@ describe("Health & Auth P0", () => {
     expect(second.body.error.code).toBe("EMAIL_TAKEN");
   });
 
+  it.each([
+    ["http://localhost:5173", false],
+    ["https://localhost:5173", true],
+  ])("sets the session cookie flags for APP_ORIGIN=%s", async (APP_ORIGIN, secure) => {
+    const originApp = createApp({ config: { ...testConfig, APP_ORIGIN } });
+    const res = await request(originApp).post("/auth/signup").send({
+      email: "cookie-flags@example.com",
+      password: "password123",
+    }).expect(201);
+
+    const attributes = res.get("Set-Cookie")?.[0]?.split("; ").slice(1);
+    expect(attributes).toContain("HttpOnly");
+    expect(attributes).toContain("SameSite=Lax");
+    expect(attributes?.includes("Secure")).toBe(secure);
+  });
+
   it("Test 3: wrong credentials return identical 401 responses", async () => {
-    await request(app)
+    const signup = await request(app)
       .post("/auth/signup")
       .send({ email: "bob@example.com", password: "correct-password" });
+    expect(signup.status).toBe(201);
 
     const wrongPass = await request(app)
       .post("/auth/login")
       .send({ email: "bob@example.com", password: "wrong-password" });
     expect(wrongPass.status).toBe(401);
 
-    const missingUser = await request(app)
-      .post("/auth/login")
-      .send({ email: "nobody@example.com", password: "wrong-password" });
-    expect(missingUser.status).toBe(401);
-    expect(wrongPass.body).toEqual(missingUser.body);
+    const compare = vi.spyOn(bcrypt, "compare");
+    try {
+      const missingUser = await request(app)
+        .post("/auth/login")
+        .send({ email: "nobody@example.com", password: "wrong-password" });
+      expect(missingUser.status).toBe(401);
+      expect(wrongPass.body).toEqual(missingUser.body);
+      expect(compare).toHaveBeenCalledTimes(1);
+    } finally {
+      compare.mockRestore();
+    }
   });
 
   it("Test 4: missing, garbage, tampered, expired, HS512, and deleted-user JWTs return 401", async () => {
@@ -101,6 +244,8 @@ describe("Health & Auth P0", () => {
       algorithm: "HS256",
       expiresIn: "1h",
     });
+    const valid = await request(app).get("/auth/me").set("Cookie", `token=${validToken}`);
+    expect(valid.status).toBe(200);
     const tampered = await request(app)
       .get("/auth/me")
       .set("Cookie", `token=${validToken.slice(0, -4)}xxxx`);
@@ -156,6 +301,16 @@ describe("Health & Auth P0", () => {
     expect(viteAllowed.status).toBe(401);
   });
 
+  it.each(["ftp://localhost:5173", "http://localhost:5173/a"])(
+    "rejects an invalid Origin even when its host matches APP_ORIGIN (%s)",
+    async (origin) => {
+      const res = await request(app).post("/auth/logout").set("Origin", origin);
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe("FORBIDDEN");
+    }
+  );
+
   it("Config & validation guards: _test DB guard, HTTPS case-insensitivity, email max length, and 415 body error", async () => {
     expect(() =>
       parseEnv({
@@ -186,52 +341,79 @@ describe("Health & Auth P0", () => {
       .send('{"email":"a@b.com","password":"password123"}');
     expect(badCharset.status).toBe(415);
     expect(badCharset.headers["cache-control"]).toBe("no-store");
+
+    const compressedBody = await request(app)
+      .post("/auth/login")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "gzip")
+      .send("not-actually-gzipped");
+    expect(compressedBody.status).toBe(415);
+    expect(compressedBody.headers["cache-control"]).toBe("no-store");
+
+    const unsupportedEncoding = await request(app)
+      .post("/auth/login")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "unknown-enc")
+      .send('{"email":"a@b.com","password":"password123"}');
+    expect(unsupportedEncoding.status).toBe(415);
+    expect(unsupportedEncoding.headers["cache-control"]).toBe("no-store");
   });
 
-  it("Timing equalization: unknown email and wrong password return identical 401 bodies and comparable timing", async () => {
-    await request(app)
-      .post("/auth/signup")
-      .send({ email: "timing@example.com", password: "correct-password" });
+  it("only permits setup cleanup for the configured UUID database using mongodb://", () => {
+    const name = "helpdesk_11111111-1111-4111-8111-111111111111_test";
+    const local = new URL(`mongodb://127.0.0.1:27017/${name}`);
+    expect(() => assertSafeTestDatabase(local, name)).not.toThrow();
+    expect(() => assertSafeTestDatabase(local, "helpdesk_test")).toThrow("Unsafe test database");
+    expect(() => assertSafeTestDatabase(local, name.replaceAll("1", "2"))).toThrow("Unsafe test database");
+    expect(() => assertSafeTestDatabase(new URL("mongodb://127.0.0.1/helpdesk_test"), "helpdesk_test"))
+      .toThrow("Unsafe test database");
+    expect(() => assertSafeTestDatabase(new URL(`mongodb+srv://disabled.example/${name}`), name))
+      .toThrow("Unsafe test database");
+  });
 
-    // Warm up dummyHashPromise and connection before timing
-    const warmupWrong = await request(app)
+  it("compressed request bodies are refused with 415", async () => {
+    const res = await request(app)
       .post("/auth/login")
-      .send({ email: "timing@example.com", password: "wrong-password" });
-    const warmupUnknown = await request(app)
-      .post("/auth/login")
-      .send({ email: "unknown-timing@example.com", password: "wrong-password" });
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "gzip")
+      .serialize((body) => body as unknown as string)
+      .send(gzipSync('{"email":"a@b.com","password":"password123"}') as unknown as object);
+    expect(res.status).toBe(415);
+  });
 
-    expect(warmupWrong.status).toBe(401);
-    expect(warmupUnknown.status).toBe(401);
-    expect(warmupUnknown.body).toEqual(warmupWrong.body);
+  it("accepts JSON just below 64 KiB and rejects it just above", async () => {
+    const limit = 64 * 1024;
+    const body = { email: "body-size@example.com", password: "password123", padding: "" };
+    const baseSize = Buffer.byteLength(JSON.stringify(body));
+    const signup = (bytes: number) => request(app).post("/auth/signup").type("json")
+      .send(JSON.stringify({ ...body, padding: "a".repeat(bytes - baseSize) }));
 
-    const median = (values: number[]) => {
-      const sorted = [...values].sort((a, b) => a - b);
-      return sorted[Math.floor(sorted.length / 2)];
-    };
+    await signup(limit - 1).expect(201);
+    const oversized = await signup(limit + 1).expect(413);
+    expect(oversized.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
 
-    const runs = 7;
-    const wrongTimes: number[] = [];
-    const unknownTimes: number[] = [];
+  it("validates origin, port, provider timeout, and JWT duration bounds", () => {
+    const parse = (overrides: NodeJS.ProcessEnv) => parseEnv({ ...process.env, ...overrides });
 
-    for (let i = 0; i < runs; i++) {
-      const t0 = performance.now();
-      const res = await request(app)
-        .post("/auth/login")
-        .send({ email: "timing@example.com", password: "wrong-password" });
-      wrongTimes.push(performance.now() - t0);
-      expect(res.status).toBe(401);
-    }
+    expect(() => parse({ APP_ORIGIN: "invalid-origin" })).toThrow(/Invalid environment configuration:.*APP_ORIGIN/);
+    expect(() => parse({ APP_ORIGIN: "ftp://example.com" })).toThrow(/APP_ORIGIN/);
+    expect(parse({ PORT: "1", AI_TIMEOUT_MS: "1000" })).toMatchObject({ PORT: 1, AI_TIMEOUT_MS: 1000 });
+    expect(parse({ PORT: "65535", AI_TIMEOUT_MS: "120000" })).toMatchObject({ PORT: 65535, AI_TIMEOUT_MS: 120000 });
+    expect(() => parse({ PORT: "65536" })).toThrow(/PORT/);
+    expect(() => parse({ PORT: "0" })).toThrow(/PORT/);
+    expect(() => parse({ AI_TIMEOUT_MS: "999" })).toThrow(/AI_TIMEOUT_MS/);
+    expect(() => parse({ AI_TIMEOUT_MS: "120001" })).toThrow(/AI_TIMEOUT_MS/);
+    expect(() => parse({ JWT_EXPIRES_IN: "9007199254741s" })).toThrow(/JWT_EXPIRES_IN.*safe integer/);
+    expect(parse({ JWT_EXPIRES_IN: "30m" }).JWT_TTL_MS).toBe(1800000);
+  });
 
-    for (let i = 0; i < runs; i++) {
-      const t0 = performance.now();
-      const res = await request(app)
-        .post("/auth/login")
-        .send({ email: "unknown-timing@example.com", password: "wrong-password" });
-      unknownTimes.push(performance.now() - t0);
-      expect(res.status).toBe(401);
-    }
-
-    expect(median(unknownTimes)).toBeGreaterThanOrEqual(median(wrongTimes) * 0.5);
+  it("requires a query-free HTTPS provider URL or loopback HTTP", () => {
+    const parse = (AI_BASE_URL: string) => parseEnv({ ...process.env, AI_BASE_URL }).AI_BASE_URL;
+    expect(() => parse("http://example.com/v1")).toThrow(/AI_BASE_URL/);
+    expect(() => parse("https://example.com/v1?key=value")).toThrow(/AI_BASE_URL/);
+    expect(() => parse("https://example.com/v1#")).toThrow(/AI_BASE_URL/);
+    expect(parse("https://example.com/v1")).toBe("https://example.com/v1");
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) expect(parse(`http://${host}:8080/v1`)).toBe(`http://${host}:8080/v1`);
   });
 });

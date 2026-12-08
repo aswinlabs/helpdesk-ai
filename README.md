@@ -7,25 +7,49 @@ Backend server built with Node.js, Express, TypeScript, and MongoDB.
 ```text
 helpdesk-ai/
 ├── server/
+│   ├── kb/
+│   │   ├── account.md
+│   │   ├── orders-and-cancellations.md
+│   │   ├── payments-and-support.md
+│   │   ├── products.md
+│   │   ├── returns.md
+│   │   └── shipping.md
 │   ├── src/
 │   │   ├── config/env.ts
 │   │   ├── db/connect.ts
-│   │   ├── lib/AppError.ts
+│   │   ├── lib/
+│   │   │   ├── AppError.ts
+│   │   │   └── isDuplicateKeyError.ts
 │   │   ├── middleware/
 │   │   │   ├── auth.ts
 │   │   │   └── errorHandler.ts
-│   │   ├── models/User.ts
+│   │   ├── models/
+│   │   │   ├── Conversation.ts
+│   │   │   ├── Usage.ts
+│   │   │   └── User.ts
+│   │   ├── prompts/systemPrompt.ts
 │   │   ├── routes/
 │   │   │   ├── auth.ts
+│   │   │   ├── chat.ts
 │   │   │   ├── health.ts
 │   │   │   └── index.ts
+│   │   ├── services/
+│   │   │   ├── aiProvider.ts
+│   │   │   ├── chatContext.ts
+│   │   │   ├── chatSend.ts
+│   │   │   └── quota.ts
 │   │   ├── app.ts
 │   │   └── server.ts
 │   ├── tests/
+│   │   ├── aiProvider.test.ts
+│   │   ├── auth.test.ts
+│   │   ├── chat.test.ts
+│   │   ├── quota.test.ts
 │   │   ├── setup.ts
-│   │   └── auth.test.ts
+│   │   └── startup.test.ts
 │   ├── .env.example
 │   ├── package.json
+│   ├── package-lock.json
 │   ├── tsconfig.json
 │   └── vitest.config.ts
 ├── Dockerfile
@@ -39,7 +63,7 @@ helpdesk-ai/
 
 ### Prerequisites
 
-- Node.js 22+
+- Node.js 22.12 or newer on the Node 22 line
 - npm
 - Docker (for local MongoDB)
 
@@ -76,11 +100,32 @@ npm test
 | `POST` | `/auth/login` | Authenticate and set `HttpOnly` JWT cookie |
 | `POST` | `/auth/logout` | Clear auth cookie |
 | `GET` | `/auth/me` | Return authenticated user |
+| `POST` | `/chat/send` | Send a message with a UUID request ID and optional conversation ID |
+| `GET` | `/chat/history` | List up to 20 owned conversations, newest first |
+| `GET` | `/chat/history/:id` | Return an owned conversation and its messages |
+
+## Demo limitations
+
+- Logout invalidates the session on all devices using a per-user token version. Tokens otherwise expire after 24 hours by default.
+- Duplicate signup returns `409 EMAIL_TAKEN`, which reveals that the email is registered.
+- Minute limits are in memory, apply to a single server instance, and reset on restart. The chat limit counts new generation attempts and identical in-flight retries (4 per minute per user). Retries of an already-saved request ID return the stored reply.
+- A conversation stores at most 100 messages (50 exchanges). The next send returns `409 CONVERSATION_FULL`. Concurrent sends with different request IDs can use the same earlier history. At the conversation cap, a losing concurrent request can still spend a provider call and one unit from both daily quotas. Provider failures retain quota, except that an upstream 429 triggers a best-effort refund. Daily quotas reset at midnight UTC.
+- Active-send coordination is process-local to one backend instance. Saved replies survive restarts in MongoDB.
+- A retry after a provider timeout starts a new attempt. The original quota charge stays, and the retry uses another unit from each daily quota.
+- The shutdown handler force-exits after eight seconds. A redeploy can interrupt a send before the reply is saved. Retrying the same request ID recovers the pair if the save completed.
+- Compose runs local MongoDB without authentication and publishes it only on loopback.
+- The topic restriction is prompt-based and provides no security boundary. The provider sees up to 20 recent history messages within a 3,000-character history budget, plus the new message and system prompt.
+- Knowledge is read through one function, `getKnowledge(question)`. Today it returns the whole KB. A retrieval implementation (chunk by `##` section, hybrid keyword and embedding search, exact SKU lookup) can replace it without touching routes, quota or tests. Retrieval would vary the knowledge block per query, so the provider's prefix cache would only cover the rules. The server loads `server/kb/*.md` at startup and caps the combined text at 5,000 characters.
+- The Origin guard requires a canonical HTTP or HTTPS origin when the header is present. The provider response body is capped at 256 KiB during reading before the 16,000-character stored reply limit is applied.
+- With a blank `AI_API_KEY`, a new send returns `503 AI_NOT_CONFIGURED`. Use HTTPS for the deployed `AI_BASE_URL` and reserve HTTP for local loopback testing.
+- Free-tier hosting can have cold starts. Choose an Atlas network allowlist based on the deployed service's outbound traffic and use a database user scoped to the demo database. If the deployment needs an open allowlist, document that choice with the deployment details.
+
+To add a knowledge-base document, place a `.md` file in `server/kb/` with one `# Title` followed by `## Section` headings and prose. The prompt loader strips `Keywords:` lines. Restart the server to load it, or rebuild the image for Docker.
 
 ## Deviations from plan
 
 - **Folder layout:** `routes/`, `models/`, `lib/` instead of `modules/{auth,chat,usage,ai}`.
-- **Database names:** `helpdesk_dev` and `helpdesk_test` instead of `support` and `support_test`.
+- **Database names:** `helpdesk_dev` for development. Each database-backed test file uses its own `helpdesk_<uuid>_test` database and drops it after the file runs.
 - **Docker base image:** Alpine (`node:22-alpine`), because `bcryptjs` is pure JS and has no native build step.
 - **Module format:** ESM (`"type": "module"`, `NodeNext` resolution) with `.js` import specifiers instead of CommonJS.
 - **Password hashing & test tuning:** Uses `bcryptjs` (pure JS); `bcryptRounds` (`4` in test, `12` otherwise) and auth rate-limit max (`100` in test, `10` otherwise) are derived from `NODE_ENV` instead of extra env variables.

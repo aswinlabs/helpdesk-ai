@@ -7,7 +7,7 @@ mongoose.set("strictQuery", "throw");
 export async function connectDB(uri: string, maxAttempts = 5): Promise<void> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000, socketTimeoutMS: 10000 });
       return;
     } catch (err) {
       if (attempt === maxAttempts) throw err;

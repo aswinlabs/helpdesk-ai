@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { AppError } from "../lib/AppError.js";
+import { User, type UserDoc } from "../models/User.js";
 
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -9,6 +10,7 @@ declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      user?: UserDoc;
     }
   }
 }
@@ -24,15 +26,19 @@ export function originCheck(appOrigin: string): RequestHandler {
     }
 
     const origin = req.headers.origin;
-    if (!origin) {
+    if (origin === undefined) {
       next();
       return;
     }
 
     const requestHost = req.get("host");
     try {
-      const originHost = new URL(origin).host;
-      if (originHost === allowedHost || (requestHost && originHost === requestHost)) {
+      const url = new URL(origin);
+      if (
+        (url.protocol === "http:" || url.protocol === "https:") &&
+        origin === url.origin &&
+        (url.host === allowedHost || url.host === requestHost)
+      ) {
         next();
         return;
       }
@@ -44,11 +50,11 @@ export function originCheck(appOrigin: string): RequestHandler {
 }
 
 /** Verify HS256 JWT from the HttpOnly token cookie and attach req.userId. */
-export function requireAuth(jwtSecret: string): RequestHandler {
+export function requireAuth(jwtSecret: string, optional = false): RequestHandler {
   return (req, _res, next) => {
     const token = req.cookies?.token;
     if (typeof token !== "string" || token.length === 0) {
-      next(new AppError(401, "UNAUTHORIZED", "Authentication required"));
+      next(optional ? undefined : new AppError(401, "UNAUTHORIZED", "Authentication required"));
       return;
     }
 
@@ -56,13 +62,22 @@ export function requireAuth(jwtSecret: string): RequestHandler {
       const payload = jwt.verify(token, jwtSecret, { algorithms: ["HS256"] });
       const sub = typeof payload === "object" && payload !== null ? payload.sub : undefined;
       if (typeof sub !== "string" || !mongoose.isValidObjectId(sub)) {
-        next(new AppError(401, "UNAUTHORIZED", "Invalid authentication token"));
+        next(optional ? undefined : new AppError(401, "UNAUTHORIZED", "Invalid authentication token"));
         return;
       }
-      req.userId = sub;
-      next();
+      return Promise.resolve().then(async () => {
+        const user = await User.findById(sub).select("-passwordHash");
+        if (!user) return next(optional ? undefined : new AppError(401, "UNAUTHORIZED", "Authentication required"));
+        const version = typeof payload === "object" && "tv" in payload ? payload.tv : 0;
+        if (version !== (user.tokenVersion ?? 0)) {
+          return next(optional ? undefined : new AppError(401, "UNAUTHORIZED", "Invalid or expired authentication token"));
+        }
+        req.user = user;
+        req.userId = sub;
+        next();
+      });
     } catch {
-      next(new AppError(401, "UNAUTHORIZED", "Invalid or expired authentication token"));
+      next(optional ? undefined : new AppError(401, "UNAUTHORIZED", "Invalid or expired authentication token"));
     }
   };
 }
