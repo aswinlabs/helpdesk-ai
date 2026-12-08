@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import type { ChatMessage } from '../../api'
-import type { PendingMessage } from '../../hooks/useChat'
+import type { ChatMessage, Product } from '../../api'
+import type { ChatSession, PendingMessage } from '../../hooks/useChat'
 import { PillButton } from '../ui'
+import { CategoryChoices, ProductCards } from './ProductCards'
+import RefundCard from './RefundCard'
 
 const NEAR_BOTTOM_PX = 80
 
@@ -29,15 +31,23 @@ interface Props {
   slow: boolean
   onRetry?: () => void
   onEdit?: () => void
+  conversationId?: string
+  session: ChatSession
+  email: string
+  onCategory: (category: string) => void
+  onAskProduct: (product: Product) => void
   /** Shown while there are no messages. */
   empty: ReactNode
 }
 
-export default function MessageList({ messages, pending, slow, onRetry, onEdit, empty }: Props) {
+export default function MessageList({
+  messages, pending, slow, onRetry, onEdit, conversationId, session, email, onCategory, onAskProduct, empty,
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
   const lastSend = useRef<PendingMessage | null>(null)
   const isEmpty = messages.length === 0 && !pending
+  const sending = pending?.status === 'sending'
 
   // Follow new content, unless the reader has scrolled up. Sending always scrolls down.
   useLayoutEffect(() => {
@@ -75,10 +85,28 @@ export default function MessageList({ messages, pending, slow, onRetry, onEdit, 
       <div className="mx-auto flex min-h-full w-full max-w-[700px] flex-col justify-end px-4 py-4">
         {isEmpty && empty}
         <div role="log" aria-label="Conversation" className="flex flex-col gap-3">
-          {messages.map((message) => (
-            <Bubble key={message.id} role={message.role}>
-              {message.content}
-            </Bubble>
+          {messages.map(({ id, role, content, ui }, index) => ui ? (
+            <div key={id} className={`flex flex-col gap-2 ${fadeIn}`}>
+              <Bubble role={role}>{ui.type === 'refund_help' ? content : ui.title}</Bubble>
+              {ui.type === 'refund_help' && (
+                <RefundCard
+                  conversationId={conversationId}
+                  messageId={id}
+                  ticketId={ui.ticketId}
+                  session={session}
+                  email={email}
+                  question={messages[index - 1]?.role === 'user' ? messages[index - 1].content : ''}
+                />
+              )}
+              {ui.type === 'categories' && (
+                <CategoryChoices categories={ui.categories} disabled={sending} onPick={onCategory} />
+              )}
+              {ui.type === 'products' && (
+                <ProductCards products={ui.products} disabled={sending} onAsk={onAskProduct} />
+              )}
+            </div>
+          ) : (
+            <Bubble key={id} role={role}>{content}</Bubble>
           ))}
           {pending && <Bubble role="user">{pending.message}</Bubble>}
         </div>

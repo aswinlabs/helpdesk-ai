@@ -232,6 +232,7 @@ export default function ChatPage({
           <ChatThread
             key={threadKey}
             conversationId={activeId}
+            email={user.email}
             {...session}
             initialDraft={draftByThread.current.get(thread) ?? ''}
             focusOnOpen={location.state?.focusComposer === true}
@@ -241,7 +242,7 @@ export default function ChatPage({
               if (text) draftByThread.current.set(thread, text)
               else draftByThread.current.delete(thread)
             }}
-            onSubmit={(text) => sends.submit(thread, activeId, text)}
+            onSubmit={(text, category) => sends.submit(thread, activeId, text, category)}
             onRetry={() => { if (pending) sends.retry(thread, pending) }}
             onNewChat={newChat}
           />

@@ -57,7 +57,7 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
     case 'BUSY':
       return "We're busy right now. Try again in a minute."
     case 'DAILY_LIMIT':
-      return `You've used your 200 messages for today. Resets in ${formatDailyLimitReset()}.`
+      return `You've used your messages for today. Resets in ${formatDailyLimitReset()}.`
     case 'CONVERSATION_FULL':
       return 'This chat is full. Start a new one.'
     case 'AI_NOT_CONFIGURED':

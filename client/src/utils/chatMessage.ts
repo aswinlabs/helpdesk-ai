@@ -33,3 +33,9 @@ export function createRequestId(): string {
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
+
+/** An order number typed as "order 10482" or "#10482", or an empty string. */
+export function findOrderNumber(text: string): string {
+  const found = /(?:\border\b(?:\s+(?:number\b|no\b\.?|id\b))?(?:\s+is\b)?\s*[:#]?\s*|#)([a-z0-9-]*\d{3}[a-z0-9-]*)/i.exec(text)?.[1]
+  return found && found.length <= 40 ? found : ''
+}

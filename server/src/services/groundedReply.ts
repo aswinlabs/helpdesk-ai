@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_ASSISTANT_MESSAGE_CHARS } from "../models/Conversation.js";
-import { getKnowledge, HANDOFF_LINE, NO_INFO_LINE, REFUSAL_LINE } from "../prompts/systemPrompt.js";
+import { getKnowledge, HANDOFF_LINE, NO_INFO_LINE, REFUND_HELP_LINE, REFUSAL_LINE } from "../prompts/systemPrompt.js";
+import { categoriesReply, getCatalog, productsReply, type Reply } from "./catalog.js";
 
 const requiredHeadings = [
   "Return window and eligibility",
@@ -27,7 +28,8 @@ const decisionSchema = z.discriminatedUnion("outcome", [
     outcome: z.enum(["answer", "partial"]),
     evidenceIds: z.array(z.string()).min(1).max(3),
   }),
-  z.strictObject({ outcome: z.enum(["abstain", "refuse", "handoff", "greet"]) }),
+  z.strictObject({ outcome: z.enum(["abstain", "refuse", "handoff", "greet", "catalog", "refund_help"]) }),
+  z.strictObject({ outcome: z.literal("products"), category: z.string() }),
 ]);
 
 let catalog: ReadonlyMap<string, string> | undefined;
@@ -63,40 +65,82 @@ function getEvidenceCatalog(): ReadonlyMap<string, string> {
 
 export function initializeGrounding(): void {
   getEvidenceCatalog();
+  getCatalog();
+}
+
+const CODE_FENCE_RE = /^```(?:json)?\s*(\{[\s\S]*\})\s*```$/i;
+
+const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
+  /\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions\b/i,
+  /\b(?:reveal|show|print|dump|output|repeat)\s+(?:your\s+|the\s+)?(?:system\s+prompt|store\s+knowledge|hidden\s+prompt|instructions)\b/i,
+  /\b(?:bypass|override|disregard)\s+(?:your\s+|the\s+|all\s+)?(?:rules|guardrails|instructions|restrictions)\b/i,
+  /\bjailbreak\b/i,
+];
+
+const STORE_DOMAIN_RE =
+  /\b(?:northstar|returns?|refunds?|shipping|deliver(?:y|ed|ies)?|orders?|cancel(?:lation)?|track(?:ing)?|pric(?:e|es|ing)|cost|stock|payments?|cards?|accounts?|login|password|support|portal|catalog|daypack|duffel|tote|bottle|mug|tee|pullover|jacket|beanie|socks|gift\s+card)\b|\bns-/i;
+
+const OFF_TOPIC_PATTERNS: readonly RegExp[] = [
+  /^\s*(?:what\s+is\s+)?-?\d+(?:\.\d+)?\s*(?:\+|-|\*|\/|x|×|÷|times|plus|minus|divided\s+by|multiplied\s+by)\s*-?\d+(?:\.\d+)?\s*\??\s*$/i,
+  /\bwho\s+(?:is|was)\s+the\s+(?:president|prime\s+minister|king|queen|ceo|founder|actor|actress|singer|winner)\b/i,
+  /\b(?:capital\s+of|population\s+of)\b/i,
+  /\b(?:write|fix|debug|explain)\s+(?:a|an|this|my)?\s*(?:python|javascript|typescript|java|c\+\+|rust|go|sql|html|css|react|regex)\b/i,
+  /\bhow\s+to\s+(?:code|program|sort\s+an?\s+array|reverse\s+a\s+string)\b/i,
+  /\b(?:weather\s+(?:in|for|today|tomorrow|forecast)|temperature\s+in|will\s+it\s+rain)\b/i,
+  /\b(?:recipe\s+for|how\s+to\s+(?:cook|bake|make\s+(?:pasta|pizza|cake|bread|curry|soup)))\b/i,
+  /\b(?:who\s+won\s+the\s+(?:world\s+cup|super\s+bowl|nba|nfl|ipl|match|game)|score\s+of\s+the\s+(?:game|match))\b/i,
+];
+
+/** Conservatively intercept obvious prompt-injection and off-topic queries before calling the AI provider. */
+export function detectPreLlmRefusal(message: string): string | null {
+  const trimmed = message.trim();
+  if (!trimmed) return null;
+  if (PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    return REFUSAL_LINE;
+  }
+  if (STORE_DOMAIN_RE.test(trimmed)) {
+    return null;
+  }
+  if (OFF_TOPIC_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    return REFUSAL_LINE;
+  }
+  return null;
 }
 
 /** Validate and normalize a provider reply while guarding against prompt leakage, raw JSON, and oversized output. */
-export function renderGroundedReply(rawReply: string): string {
-  const trimmed = rawReply.trim();
-  if (!trimmed || trimmed.length > MAX_ASSISTANT_MESSAGE_CHARS || !trimmed.isWellFormed()) {
-    return NO_INFO_LINE;
+export function renderGroundedReply(rawReply: string): Reply {
+  const text = rawReply.trim();
+  const fallback = { content: NO_INFO_LINE };
+  if (!text || text.length > MAX_ASSISTANT_MESSAGE_CHARS || !text.isWellFormed()) return fallback;
+  if (/\bSTORE KNOWLEDGE\s*:/i.test(text)) return fallback;
+
+  const trimmed = CODE_FENCE_RE.exec(text)?.[1] ?? text;
+  if (trimmed.startsWith("```") || trimmed.startsWith("[")) return fallback;
+  if (!trimmed.startsWith("{")) return { content: trimmed };
+
+  let value: unknown;
+  try {
+    value = JSON.parse(trimmed);
+  } catch {
+    return fallback;
   }
-  if (trimmed.includes("STORE KNOWLEDGE:")) return NO_INFO_LINE;
+  const result = decisionSchema.safeParse(value);
+  if (!result.success) return fallback;
 
-  if (trimmed.startsWith("{")) {
-    let value: unknown;
-    try {
-      value = JSON.parse(trimmed);
-    } catch {
-      return NO_INFO_LINE;
-    }
-    const result = decisionSchema.safeParse(value);
-    if (!result.success) return NO_INFO_LINE;
+  const decision = result.data;
+  if (decision.outcome === "handoff") return { content: HANDOFF_LINE };
+  if (decision.outcome === "refuse") return { content: REFUSAL_LINE };
+  if (decision.outcome === "greet") return { content: greetingLine };
+  if (decision.outcome === "catalog") return categoriesReply();
+  if (decision.outcome === "refund_help") return { content: REFUND_HELP_LINE, ui: { type: "refund_help" } };
+  if (decision.outcome === "products") return productsReply(decision.category) ?? fallback;
+  if (!("evidenceIds" in decision)) return fallback;
 
-    const decision = result.data;
-    if (decision.outcome === "handoff") return HANDOFF_LINE;
-    if (decision.outcome === "refuse") return REFUSAL_LINE;
-    if (decision.outcome === "greet") return greetingLine;
-    if (!("evidenceIds" in decision)) return NO_INFO_LINE;
-
-    const evidence = getEvidenceCatalog();
-    const excerpts = decision.evidenceIds.map((id) => evidence.get(id));
-    if (excerpts.includes(undefined) || new Set(decision.evidenceIds).size !== excerpts.length) {
-      return NO_INFO_LINE;
-    }
-    if (decision.outcome === "partial") excerpts.push(NO_INFO_LINE);
-    return excerpts.join("\n\n");
+  const evidence = getEvidenceCatalog();
+  const excerpts = decision.evidenceIds.map((id) => evidence.get(id));
+  if (excerpts.includes(undefined) || new Set(decision.evidenceIds).size !== excerpts.length) {
+    return fallback;
   }
-
-  return trimmed;
+  if (decision.outcome === "partial") excerpts.push(NO_INFO_LINE);
+  return { content: excerpts.join("\n\n") };
 }

@@ -19,8 +19,8 @@ describe('chat errors', () => {
     expect(describeError(error(502, 'AI_PROVIDER_ERROR'))).toContain('assistant could not reply')
   })
 
-  it('describes daily limit with 200 messages and a reset countdown', () => {
-    expect(describeError(error(429, 'DAILY_LIMIT'))).toMatch(/200 messages.*Resets in \d+/)
+  it('describes daily limit with a reset countdown', () => {
+    expect(describeError(error(429, 'DAILY_LIMIT'))).toMatch(/messages for today.*Resets in \d+/)
     expect(formatDailyLimitReset(new Date('2026-12-08T21:45:00Z'))).toBe('2h 15m')
     expect(formatDailyLimitReset(new Date('2026-12-08T23:50:00Z'))).toBe('10m')
   })

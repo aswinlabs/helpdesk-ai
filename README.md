@@ -26,6 +26,7 @@ helpdesk-ai/
 │   │   │   └── errorHandler.ts
 │   │   ├── models/
 │   │   │   ├── Conversation.ts
+│   │   │   ├── Ticket.ts
 │   │   │   ├── Usage.ts
 │   │   │   └── User.ts
 │   │   ├── prompts/systemPrompt.ts
@@ -33,17 +34,21 @@ helpdesk-ai/
 │   │   │   ├── auth.ts
 │   │   │   ├── chat.ts
 │   │   │   ├── health.ts
-│   │   │   └── index.ts
+│   │   │   ├── index.ts
+│   │   │   └── tickets.ts
 │   │   ├── services/
 │   │   │   ├── aiProvider.ts
+│   │   │   ├── catalog.ts
 │   │   │   ├── chatContext.ts
 │   │   │   ├── chatSend.ts
+│   │   │   ├── groundedReply.ts
 │   │   │   └── quota.ts
 │   │   ├── app.ts
 │   │   └── server.ts
 │   ├── tests/
 │   │   ├── aiProvider.test.ts
 │   │   ├── auth.test.ts
+│   │   ├── cards.test.ts
 │   │   ├── chat.test.ts
 │   │   ├── quota.test.ts
 │   │   ├── setup.ts
@@ -105,7 +110,7 @@ Open `http://localhost:5173`. The Vite proxy forwards API requests to `http://lo
 ### Build & Test
 
 ```bash
-(cd client && npm run build && npm test)
+(cd client && npm run build && npm run typecheck && npm test)
 (cd server && npm run build && npm test)
 ```
 
@@ -120,25 +125,26 @@ The server tests need local MongoDB on port `27017`.
 | `POST` | `/auth/login` | Authenticate and set `HttpOnly` JWT cookie |
 | `POST` | `/auth/logout` | Clear auth cookie |
 | `GET` | `/auth/me` | Return authenticated user |
-| `POST` | `/chat/send` | Send a message with a UUID request ID and optional conversation ID |
+| `POST` | `/chat/send` | Send a message with a UUID request ID and optional conversation ID. A category tap also sends the exact catalog category and the corresponding `Show me <category>` message. |
 | `GET` | `/chat/history` | List up to 20 owned conversations, newest first |
 | `GET` | `/chat/history/:id` | Return an owned conversation and its messages |
+| `POST` | `/chat/tickets` | Save a refund help request for a refund card in an owned conversation |
 
 ## Demo limitations
 
-- The support portal and the support address are fictional placeholders (the .example domain is reserved and cannot receive mail); no tickets are created.
+- The support portal and the support address are fictional placeholders (the .example domain is reserved and cannot receive mail). Refund help tickets are only stored in MongoDB: no one is notified, and there is no screen to review them. One ticket is kept per refund card, so asking again can create another for the same order.
 - Logout invalidates the session on all devices using a per-user token version. Tokens otherwise expire after 24 hours by default.
 - Duplicate signup returns `409 EMAIL_TAKEN`, which reveals that the email is registered.
-- Minute limits are in memory, apply to a single server instance, and reset on restart. The chat limit counts new generation attempts and identical in-flight retries (4 per minute per user). A saved reply is returned when the same user retries with the same `requestId` and message. A follow-up must also repeat its `conversationId` or it returns `409 REQUEST_CONFLICT`. A first message retried without `conversationId` returns its saved pair.
+- Rate limits are in memory, apply to a single server instance, and reset on restart. Chat allows 4 new attempts or matching in-flight retries per minute per user, and category taps have a separate limit of 20 per minute. Refund ticket submissions allow 5 attempts per 15 minutes per user. A saved chat reply is returned when the same user retries with the same `requestId`, message and category, if supplied. Follow-ups must also repeat their `conversationId` or they receive `409 REQUEST_CONFLICT`. A first message retried without `conversationId` returns its saved pair.
 - A conversation stores at most 100 messages (50 exchanges). The next send returns `409 CONVERSATION_FULL`. Concurrent sends with different request IDs can use the same earlier history. At the conversation cap, a losing concurrent request can still spend a provider call and one unit from both daily quotas. Provider failures retain quota, except that an upstream 429 triggers a best-effort refund. Daily quotas default to 200 messages per user and 400 globally per day and reset at midnight UTC. Public signup has no CAPTCHA or email verification, so multiple accounts can exhaust the shared global daily limit.
 - Active-send coordination is process-local to one backend instance. Saved replies survive restarts in MongoDB.
 - A retry after a provider timeout starts a new attempt. The original quota charge stays, and the retry uses another unit from each daily quota.
 - The shutdown handler force-exits after eight seconds. A redeploy can interrupt a send before the reply is saved. Retrying the same request ID recovers the pair if the save completed.
 - Compose runs local MongoDB without authentication and publishes it only on loopback.
-- The provider selects evidence from the KB for general questions. The server checks the selection against the current question and writes replies from approved KB excerpts or fixed support messages. Personal refund or return requests are referred to human support. The provider sees up to 20 recent history messages within a 3,000-character history budget, plus the new message and system prompt.
+- The model answers general questions in prose using the KB as context. The server cannot verify those claims against the KB. The model can select a catalog card or a refund form through a short JSON decision. Catalog card details come from `server/kb/products.md`. Category taps and locally refused queries use no provider call or daily quota. The provider sees up to 20 recent history messages within a 3,000-character history budget, plus the new message and system prompt.
 - Knowledge is read through one function, `getKnowledge(question)`, which returns the whole KB (static prompt-context grounding, not RAG). The server loads `server/kb/*.md` at startup and caps the combined text at 5,000 characters.
 - The Origin guard compares a supplied `Origin` header with the canonical origin of `APP_ORIGIN`. The provider response body is capped at 256 KiB during reading. A non-blank completion with `finish_reason: "length"` can still produce a grounded reply if its decision validates. An incomplete decision receives the standard support fallback.
-- With a blank `AI_API_KEY`, a new send returns `503 AI_NOT_CONFIGURED`. Use HTTPS for the deployed `AI_BASE_URL` and reserve HTTP for local loopback testing.
+- With a blank `AI_API_KEY`, new sends return `503 AI_NOT_CONFIGURED` except for valid category taps. Use HTTPS for the deployed `AI_BASE_URL` and reserve HTTP for local loopback testing.
 - Free-tier hosting can have cold starts. Choose an Atlas network allowlist based on the deployed service's outbound traffic and use a database user scoped to the demo database. If the deployment needs an open allowlist, document that choice with the deployment details.
 
 To add a knowledge-base document, place a `.md` file in `server/kb/` with one `# Title` followed by `## Section` headings and prose. The prompt loader strips `Keywords:` lines. Restart the server to load it, or rebuild the image for Docker.

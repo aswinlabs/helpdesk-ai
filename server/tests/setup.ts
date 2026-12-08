@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach } from "vitest";
 import { parseEnv } from "../src/config/env.js";
 import { connectDB, disconnectDB } from "../src/db/connect.js";
 import { Conversation } from "../src/models/Conversation.js";
+import { Ticket } from "../src/models/Ticket.js";
 import { Usage } from "../src/models/Usage.js";
 import { User } from "../src/models/User.js";
 
@@ -23,7 +24,7 @@ export function assertSafeTestDatabase(uri: URL, name: string): void {
 beforeAll(async () => {
   assertSafeTestDatabase(mongoUri, databaseName);
   await connectDB(testConfig.MONGODB_URI);
-  await Promise.all([User.init(), Conversation.init(), Usage.init()]);
+  await Promise.all([User.init(), Conversation.init(), Usage.init(), Ticket.init()]);
 });
 
 beforeEach(async () => {

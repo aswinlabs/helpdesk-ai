@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { ChatMessage } from '../api'
-import { createRequestId, MAX_MESSAGE_CHARS, mergeMessages, prepareMessage } from './chatMessage'
+import { createRequestId, MAX_MESSAGE_CHARS, mergeMessages, prepareMessage, findOrderNumber } from './chatMessage'
 
 describe('prepareMessage', () => {
   it('trims and removes control characters but keeps new lines and tabs', () => {
@@ -46,4 +46,16 @@ describe('mergeMessages', () => {
     expect(mergeMessages([first], [first, reply])).toEqual([first, reply])
     expect(mergeMessages([first, reply], [first, reply])).toEqual([first, reply])
   })
+})
+
+it.each([
+  ['Where is my refund for order 10482?', '10482'],
+  ['order number: NS-55012 is late', 'NS-55012'],
+  ['refund #98765 please', '98765'],
+  ["Where's my refund?", ''],
+  ['I ordered 2 weeks ago', ''],
+  ['orderABC123', ''],
+  [`order ${'A'.repeat(40)}123`, ''],
+])('finds the order number in %s', (text, expected) => {
+  expect(findOrderNumber(text)).toBe(expected)
 })

@@ -6,10 +6,32 @@ export interface AuthUser {
   createdAt: string
 }
 
+export interface Product {
+  sku: string
+  name: string
+  price: string
+  colors: string[]
+  detail: string
+}
+
+export type MessageUi =
+  | { type: 'categories'; title: string; categories: string[] }
+  | { type: 'products'; title: string; category: string; products: Product[] }
+  | { type: 'refund_help'; ticketId?: string }
+
+export interface TicketInput {
+  conversationId: string
+  messageId: string
+  orderNumber: string
+  description: string
+}
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  /** Cards for an assistant reply; `content` is the text version. */
+  ui?: MessageUi
   /** Present on user messages. */
   requestId?: string
   createdAt: string
@@ -31,6 +53,8 @@ export interface SendMessageInput {
   requestId: string
   /** Omit to start a new conversation. */
   conversationId?: string
+  /** A tapped product category. */
+  category?: string
 }
 
 interface Credentials {
@@ -81,13 +105,47 @@ function readList<T>(value: unknown, readItem: (item: unknown) => T): T[] {
   return value.map(readItem)
 }
 
+function readProduct(value: unknown): Product {
+  const { sku, name, price, colors, detail } = readObject(value)
+  return {
+    sku: readString(sku),
+    name: readString(name),
+    price: readString(price),
+    colors: readList(colors, readString),
+    detail: readString(detail),
+  }
+}
+
+/** Unknown or malformed cards are dropped, so the message still shows as text. */
+function readUi(value: unknown): MessageUi | undefined {
+  if (value === undefined) return
+  try {
+    const { type, title, category, categories, products, ticket } = readObject(value)
+    if (type === 'refund_help') {
+      return ticket === undefined ? { type } : { type, ticketId: readString(readObject(ticket).id) }
+    }
+    if (type === 'categories') {
+      const choices = readList(categories, readString)
+      if (choices.length) return { type, title: readString(title), categories: choices }
+    }
+    if (type === 'products') {
+      const items = readList(products, readProduct)
+      if (items.length) return { type, title: readString(title), category: readString(category), products: items }
+    }
+  } catch {
+    return undefined
+  }
+}
+
 function readMessage(value: unknown): ChatMessage {
-  const { id, role, content, requestId, createdAt } = readObject(value)
+  const { id, role, content, ui, requestId, createdAt } = readObject(value)
   if (role !== 'user' && role !== 'assistant') throw unexpectedChatResponse()
+  const card = role === 'assistant' ? readUi(ui) : undefined
   return {
     id: readString(id),
     role,
     content: readString(content),
+    ...(card ? { ui: card } : {}),
     ...(requestId === undefined ? {} : { requestId: readString(requestId) }),
     createdAt: readString(createdAt),
   }
@@ -129,4 +187,13 @@ export function getConversation(id: string, init?: { signal?: AbortSignal }) {
       return { ...readSummary(conversation), messages: readList(conversation.messages, readMessage) }
     },
   )
+}
+
+export function createTicket(body: TicketInput) {
+  const init = { method: 'POST', body, timeoutMs: HISTORY_TIMEOUT_MS }
+  return request<unknown>('/chat/tickets', init).then((response) => {
+    const { ticket, created } = readObject(response)
+    if (typeof created !== 'boolean') throw unexpectedChatResponse()
+    return { ticket: { id: readString(readObject(ticket).id) }, created }
+  })
 }

@@ -4,6 +4,7 @@ import { createApp } from "./app.js";
 import { parseEnv } from "./config/env.js";
 import { connectDB, disconnectDB } from "./db/connect.js";
 import { Conversation } from "./models/Conversation.js";
+import { Ticket } from "./models/Ticket.js";
 import { Usage } from "./models/Usage.js";
 import { User } from "./models/User.js";
 import { initializeGrounding } from "./services/groundedReply.js";
@@ -42,7 +43,7 @@ async function start(): Promise<void> {
     process.exit(1);
   }
   await connectDB(env.MONGODB_URI);
-  await Promise.all([User.init(), Conversation.init(), Usage.init()]);
+  await Promise.all([User.init(), Conversation.init(), Usage.init(), Ticket.init()]);
   console.log("Connected to MongoDB");
 
   const app = createApp({ config: env });

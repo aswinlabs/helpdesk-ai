@@ -6,6 +6,8 @@ import Composer from './Composer'
 import MessageList from './MessageList'
 import Sidebar from './Sidebar'
 
+const session = { verifySession: async () => true, isSessionCurrent: () => true, onSessionExpired: () => {} }
+
 describe('chat & auth UI accessibility and states', () => {
   it('renders MessageList typing indicator with role="status" and slow message', () => {
     const html = renderToStaticMarkup(
@@ -13,6 +15,10 @@ describe('chat & auth UI accessibility and states', () => {
         messages={[]}
         pending={{ message: 'Hello', requestId: 'r1', status: 'sending' }}
         slow={true}
+        session={session}
+        email="a@example.com"
+        onCategory={vi.fn()}
+        onAskProduct={vi.fn()}
         empty={<p>Empty</p>}
       />,
     )
@@ -37,6 +43,10 @@ describe('chat & auth UI accessibility and states', () => {
         slow={false}
         onRetry={vi.fn()}
         onEdit={vi.fn()}
+        session={session}
+        email="a@example.com"
+        onCategory={vi.fn()}
+        onAskProduct={vi.fn()}
         empty={<p>Empty</p>}
       />,
     )
@@ -45,6 +55,59 @@ describe('chat & auth UI accessibility and states', () => {
     expect(html).toContain('Network failed')
     expect(html).toContain('Retry')
     expect(html).toContain('Edit message')
+  })
+
+  it('renders product cards in place of the text version, and old messages as text', () => {
+    const product = { sku: 'NS-4003', name: 'Gift Card', price: '$25, $50 or $100', colors: ['digital'], detail: 'emailed' }
+    const html = renderToStaticMarkup(
+      <MessageList
+        messages={[
+          { id: 'm1', role: 'assistant', content: 'Old text reply', createdAt: '2026-01-01' },
+          {
+            id: 'm2', role: 'assistant', content: 'Text version', createdAt: '2026-01-01',
+            ui: { type: 'products', title: 'Our Accessories', category: 'Accessories', products: [product] },
+          },
+        ]}
+        pending={null}
+        slow={false}
+        session={session}
+        email="a@example.com"
+        onCategory={vi.fn()}
+        onAskProduct={vi.fn()}
+        empty={null}
+      />,
+    )
+
+    expect(html).toContain('Old text reply')
+    expect(html).toContain('Ask about this product')
+    expect(html).toContain('SKU NS-4003')
+    expect(html).toContain('digital')
+    expect(html).not.toContain('Text version')
+  })
+
+  it('offers refund help, and shows the ticket once one is saved', () => {
+    const render = (ticketId?: string) => renderToStaticMarkup(
+      <MessageList
+        messages={[{
+          id: 'm1', role: 'assistant', content: 'I cannot check it.', createdAt: '2026-01-01',
+          ui: { type: 'refund_help', ticketId },
+        }]}
+        pending={null}
+        slow={false}
+        conversationId="c1"
+        session={session}
+        email="a@example.com"
+        onCategory={vi.fn()}
+        onAskProduct={vi.fn()}
+        empty={null}
+      />,
+    )
+
+    expect(render()).toContain('Save ticket')
+    expect(render()).toContain('without notifying support')
+    expect(render()).toContain('a@example.com')
+    expect(render()).not.toContain('Ticket created')
+    expect(render('RF-1234ABCD')).toContain('Ticket created: RF-1234ABCD')
   })
 
   it('renders Sidebar active item with aria-current="page" and collapse button', () => {
