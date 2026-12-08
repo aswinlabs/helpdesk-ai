@@ -14,25 +14,57 @@ Live demo: https://helpdesk-ai.aswin-001-official.workers.dev/
 
 ## Screenshots
 
-| Login | Signup validation |
-| --- | --- |
-| ![Login screen with email and password fields](docs/screenshots/01-login.png) | ![Signup form displaying an invalid email validation error](docs/screenshots/02-signup-validation.png) |
+Captured from the live demo, in the order a new user goes through it. The failed send (step 13) was forced in the browser.
 
-| Shipping reply | Typing indicator |
-| --- | --- |
-| ![Chat view showing a shipping question and grounded reply](docs/screenshots/03-chat-reply.png) | ![Chat view showing the typing indicator while waiting for a reply](docs/screenshots/04-typing-indicator.png) |
+### Desktop (1440x900)
 
-| Conversation history | Out-of-scope fallback |
+| 1. Sign in | 2. Create an account |
 | --- | --- |
-| ![Desktop sidebar showing past conversations in the history list](docs/screenshots/05-history-list.png) | ![Chat reply showing the fallback message when a question is not in the knowledge base](docs/screenshots/07-not-in-kb.png) |
+| ![Desktop: Sign in](docs/screenshots/desktop/01-login.png) | ![Desktop: Create an account](docs/screenshots/desktop/02-signup.png) |
 
-| Mobile chat (375x812) | Mobile product cards (375x812) |
+| 3. Input validation | 4. New chat with starter questions |
 | --- | --- |
-| ![Mobile viewport chat thread at 375x812](docs/screenshots/06-mobile-chat.png) | ![Mobile viewport product cards at 375x812](docs/screenshots/10-mobile-cards.png) |
+| ![Desktop: Input validation](docs/screenshots/desktop/03-validation.png) | ![Desktop: New chat with starter questions](docs/screenshots/desktop/04-empty-chat.png) |
 
-| Product catalog & cards |
-| --- |
-| ![Desktop view showing category chips and product cards for Bags](docs/screenshots/08-product-cards.png) |
+| 5. Typing indicator | 6. AI answer from the knowledge base |
+| --- | --- |
+| ![Desktop: Typing indicator](docs/screenshots/desktop/05-typing.png) | ![Desktop: AI answer from the knowledge base](docs/screenshots/desktop/06-reply.png) |
+
+| 7. Category chips and product cards | 8. Question outside the knowledge base |
+| --- | --- |
+| ![Desktop: Category chips and product cards](docs/screenshots/desktop/07-products.png) | ![Desktop: Question outside the knowledge base](docs/screenshots/desktop/08-not-in-kb.png) |
+
+| 9. Refund offer and ticket form | 10. Ticket saved |
+| --- | --- |
+| ![Desktop: Refund offer and ticket form](docs/screenshots/desktop/09-refund-form.png) | ![Desktop: Ticket saved](docs/screenshots/desktop/10-ticket-saved.png) |
+
+| 11. Chat history sidebar | 12. Reopening a past chat |
+| --- | --- |
+| ![Desktop: Chat history sidebar](docs/screenshots/desktop/11-sidebar.png) | ![Desktop: Reopening a past chat](docs/screenshots/desktop/12-past-chat.png) |
+
+| 13. Failed send: edit or retry | 14. Account menu and sign out |
+| --- | --- |
+| ![Desktop: Failed send: edit or retry](docs/screenshots/desktop/13-failed-retry.png) | ![Desktop: Account menu and sign out](docs/screenshots/desktop/14-account-menu.png) |
+
+### Mobile (390x844)
+
+On phones the chat history opens as a slide-over sidebar.
+
+| 1. Sign in | 2. Create an account | 3. Input validation | 4. New chat with starter questions |
+| --- | --- | --- | --- |
+| ![Mobile: Sign in](docs/screenshots/mobile/01-login.png) | ![Mobile: Create an account](docs/screenshots/mobile/02-signup.png) | ![Mobile: Input validation](docs/screenshots/mobile/03-validation.png) | ![Mobile: New chat with starter questions](docs/screenshots/mobile/04-empty-chat.png) |
+
+| 5. Typing indicator | 6. AI answer from the knowledge base | 7. Category chips and product cards | 8. Question outside the knowledge base |
+| --- | --- | --- | --- |
+| ![Mobile: Typing indicator](docs/screenshots/mobile/05-typing.png) | ![Mobile: AI answer from the knowledge base](docs/screenshots/mobile/06-reply.png) | ![Mobile: Category chips and product cards](docs/screenshots/mobile/07-products.png) | ![Mobile: Question outside the knowledge base](docs/screenshots/mobile/08-not-in-kb.png) |
+
+| 9. Refund offer and ticket form | 10. Ticket saved | 11. Chat history sidebar | 12. Reopening a past chat |
+| --- | --- | --- | --- |
+| ![Mobile: Refund offer and ticket form](docs/screenshots/mobile/09-refund-form.png) | ![Mobile: Ticket saved](docs/screenshots/mobile/10-ticket-saved.png) | ![Mobile: Chat history sidebar](docs/screenshots/mobile/11-sidebar.png) | ![Mobile: Reopening a past chat](docs/screenshots/mobile/12-past-chat.png) |
+
+| 13. Failed send: edit or retry | 14. Account menu and sign out |  |  |
+| --- | --- | --- | --- |
+| ![Mobile: Failed send: edit or retry](docs/screenshots/mobile/13-failed-retry.png) | ![Mobile: Account menu and sign out](docs/screenshots/mobile/14-account-menu.png) |  |  |
 
 ## How it works
 
@@ -66,9 +98,26 @@ Requires Docker and Docker Compose v2.24+. From the repository root:
 
 ```bash
 cp server/.env.example server/.env
-# Edit server/.env and set AI_API_KEY to enable AI replies
-docker compose up --build
 ```
+
+Edit `server/.env` and set your AI provider key (required for AI replies; without it, auth, history, and category taps still work, while AI chat sends return `503 AI_NOT_CONFIGURED`):
+
+```env
+AI_API_KEY=your_groq_or_openai_compatible_api_key
+# Optional overrides (defaults are in server/.env.example):
+# AI_BASE_URL=https://api.groq.com/openai/v1
+# AI_MODEL=openai/gpt-oss-20b
+```
+
+Note: `docker-compose.yml` loads `server/.env.example` first, then `server/.env`, and automatically sets `PORT=3000`, `MONGODB_URI=mongodb://mongo:27017/helpdesk_dev`, `APP_ORIGIN=http://localhost:8080`, and `TRUST_PROXY_HOPS=1` for the containerized stack.
+
+Start the stack:
+
+```bash
+docker compose up -d --build --wait
+```
+
+A plain `docker compose up` also works; the flags above rebuild the images, run in the background and wait until healthy.
 
 Open `http://localhost:8080` (do **not** use `127.0.0.1` — the `Origin` guard expects `http://localhost:8080`). Visit `http://localhost:8080/health` to verify `{ status: "ok", aiConfigured: true, db: "connected" }`. Use `docker compose down` to stop containers while keeping `mongo_data`.
 
@@ -195,6 +244,7 @@ To add documents within the current design, place `.md` files in `server/kb/` us
 
 - **Fictional support channel:** `support@northstar-demo.example` and the support portal are placeholders; refund tickets are saved in MongoDB with no staff notification or admin review screen.
 - **In-memory rate limiting and active-send tracking:** Rate limits and in-flight request deduplication are local to a single Node process and reset on restart.
+- **Free-tier AI limits:** Groq's free tier caps requests and tokens. When the allowance is used up, AI replies show "We're busy right now" until it recovers; sign-in, history and category taps keep working.
 - **Free-tier cold starts:** Render free-tier instances can take up to ~60 seconds to wake after idle periods.
 - **No email verification or CAPTCHA:** Public signup does not verify email addresses, so multiple accounts can share the `GLOBAL_DAILY_LIMIT`.
 
