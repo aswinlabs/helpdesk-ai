@@ -7,7 +7,8 @@ import {
   MAX_CONVERSATION_MESSAGES,
 } from "../models/Conversation.js";
 import type { AiProvider } from "./aiProvider.js";
-import { buildChatMessages, deriveTitle, stripTrailingHighSurrogate, type HistoryMessageLike } from "./chatContext.js";
+import { buildChatMessages, deriveTitle, type HistoryMessageLike } from "./chatContext.js";
+import { renderGroundedReply } from "./groundedReply.js";
 import { releaseQuota, reserveQuota } from "./quota.js";
 
 interface SendChatInput {
@@ -123,18 +124,15 @@ async function completeSend(
   let replyContent: string;
   try {
     const result = await aiProvider.generateReply({ messages: contextMessages });
-    const capped = result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS);
-    replyContent = (capped.length === MAX_ASSISTANT_MESSAGE_CHARS
-      ? stripTrailingHighSurrogate(capped)
-      : capped).toWellFormed();
+    if (!result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS).trim()) {
+      throw new AppError(502, "AI_PROVIDER_ERROR", "AI service returned an incomplete response");
+    }
+    replyContent = renderGroundedReply(message, result.content);
   } catch (err) {
     if (err instanceof AppError && err.code === "BUSY") {
       await releaseQuota(userId, reservedAt);
     }
     throw err;
-  }
-  if (!replyContent.trim()) {
-    throw new AppError(502, "AI_PROVIDER_ERROR", "AI service returned an incomplete response");
   }
 
   // 9. Atomically persist [userMsg, assistantMsg] with timestamps

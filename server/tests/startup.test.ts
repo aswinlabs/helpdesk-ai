@@ -17,6 +17,7 @@ it.each([
   ["missing", undefined, /ENOENT.*kb/],
   ["empty", " \n", /KB folder contains no Markdown content/],
   ["oversized", "x".repeat(5001), /KB exceeds 5000 characters/],
+  ["missing approved evidence", "# Store\n\nSome unrelated content", /Missing KB evidence section/],
   ["missing JWT secret", "x", /JWT_SECRET/, { JWT_SECRET: undefined }],
   ["production whitespace-only JWT secret", "x", /JWT_SECRET must be at least 32 characters/, {
     NODE_ENV: "production",

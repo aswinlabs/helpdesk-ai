@@ -6,6 +6,7 @@ import { connectDB, disconnectDB } from "./db/connect.js";
 import { Conversation } from "./models/Conversation.js";
 import { Usage } from "./models/Usage.js";
 import { User } from "./models/User.js";
+import { initializeGrounding } from "./services/groundedReply.js";
 
 let server: ReturnType<Express["listen"]> | undefined;
 let shuttingDown = false;
@@ -35,6 +36,7 @@ async function start(): Promise<void> {
   let env: ReturnType<typeof parseEnv>;
   try {
     env = parseEnv();
+    initializeGrounding();
   } catch (err) {
     console.error("Failed to start server:", err instanceof Error ? err.message : "Invalid configuration");
     process.exit(1);
