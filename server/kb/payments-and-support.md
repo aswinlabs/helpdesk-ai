@@ -10,4 +10,4 @@ For an incorrect or duplicate charge, report it through the support portal with 
 
 ## Support hours and contact
 
-Use the support portal Monday through Friday from 9 AM to 6 PM UTC.
+Use the support portal Monday through Friday from 9 AM to 6 PM UTC. You can also email support@northstar-demo.example.

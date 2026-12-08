@@ -6,6 +6,7 @@ import { createApp } from "../src/app.js";
 import type { AppConfig } from "../src/config/env.js";
 import { AppError } from "../src/lib/AppError.js";
 import { Conversation } from "../src/models/Conversation.js";
+import { NO_INFO_LINE } from "../src/prompts/systemPrompt.js";
 import { Usage } from "../src/models/Usage.js";
 import { createOpenAiProvider } from "../src/services/aiProvider.js";
 import { getQuotaKeys } from "../src/services/quota.js";
@@ -79,16 +80,19 @@ describe("AI adapter with mocked fetch", () => {
     expect(await Conversation.countDocuments({ userId })).toBe(0);
   });
 
-  it("accepts and persists non-blank content with finish_reason=length", async () => {
-    stubFetch(async () => completion("Cut off mid", "length"));
+  it.each([
+    ['{"outcome":"answer","evidenceIds":["Return window and eligibility"]}', "Unused items in their original packaging may be returned within 30 days of delivery, counted from the delivery date."],
+    ['{"outcome":"answer","evidenceIds":', NO_INFO_LINE],
+  ])("handles non-blank content with finish_reason=length", async (content, expected) => {
+    stubFetch(async () => completion(content, "length"));
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
     const app = createApp({ config, aiProvider: provider });
     const { agent, userId } = await signup(app, "adapter-length@example.com");
 
-    const res = await agent.post("/chat/send").send({ message: "Hello", requestId: randomUUID() });
+    const res = await agent.post("/chat/send").send({ message: "What is your return window?", requestId: randomUUID() });
     expect(res.status).toBe(200);
-    expect(res.body.messages[1].content).toBe("Cut off mid");
-    expect((await Conversation.findOne({ userId }).lean())?.messages[1]?.content).toBe("Cut off mid");
+    expect(res.body.messages[1].content).toBe(expected);
+    expect((await Conversation.findOne({ userId }).lean())?.messages[1]?.content).toBe(expected);
     expect(log).toHaveBeenCalledWith("AI finish reason:", "length");
   });
 
@@ -192,7 +196,7 @@ describe("AI adapter with mocked fetch", () => {
       const send = () => agent.post("/chat/send").send({ message: "Hello", requestId: randomUUID() });
       const complete = await send();
       expect(complete.status).toBe(200);
-      expect(complete.body.messages[1].content).toBe("Loopback ok");
+      expect(complete.body.messages[1].content).toBe(NO_INFO_LINE);
 
       stall = true;
       const timedOut = await send();

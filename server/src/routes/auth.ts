@@ -10,6 +10,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { User, type UserDoc } from "../models/User.js";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const BCRYPT_ROUNDS = 10;
 const DUMMY_PASSWORD = "dummy-password-not-a-real-credential";
 
 const authBodySchema = z.object({
@@ -70,7 +71,7 @@ function createAuthLimiter(maxAttempts: number, skipSuccessfulRequests: boolean)
 export function createAuthRouter(config: AppConfig): Router {
   const router = Router();
   const cookieOpts = getCookieOptions(config);
-  const bcryptRounds = config.NODE_ENV === "test" ? 4 : 12;
+  const bcryptRounds = config.NODE_ENV === "test" ? 4 : BCRYPT_ROUNDS;
   const authLimit = config.NODE_ENV === "test" ? 100 : 10;
   const signupLimiter = createAuthLimiter(authLimit, false);
   const loginLimiter = createAuthLimiter(authLimit, true);
