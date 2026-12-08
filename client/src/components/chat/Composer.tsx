@@ -10,7 +10,6 @@ interface Props {
   initialDraft: string
   focusOnMount: boolean
   sending: boolean
-  reviewFailed: boolean
   disabled: boolean
   onDraftChange: (value: string) => void
   onSubmit: (text: string) => boolean
@@ -21,14 +20,13 @@ export default function Composer({
   initialDraft,
   focusOnMount,
   sending,
-  reviewFailed,
   disabled,
   onDraftChange,
   onSubmit,
 }: Props) {
   const [draft, setDraft] = useState(initialDraft)
   const length = draft.trim().length
-  const canSend = !disabled && !sending && !reviewFailed && prepareMessage(draft).ok
+  const canSend = !disabled && !sending && prepareMessage(draft).ok
 
   function changeDraft(value: string) {
     setDraft(value)

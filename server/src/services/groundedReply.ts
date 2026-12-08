@@ -101,10 +101,15 @@ const OFF_TOPIC_PATTERNS: readonly RegExp[] = [
   /\b(?:who\s+won\s+the\s+(?:world\s+cup|super\s+bowl|nba|nfl|ipl|match|game)|score\s+of\s+the\s+(?:game|match))\b/i,
 ];
 
-/** Conservatively intercept obvious prompt-injection and off-topic queries before calling the AI provider. */
-export function detectPreLlmRefusal(message: string): string | null {
+const BARE_IDENTIFIER_RE = /^(?:[a-z]{1,3}[ \t]+(?=\d))?#?(?=[a-z0-9-]*\d)[a-z0-9]+(?:-[a-z0-9]+)*[.!?]?$/i;
+
+/** Respond locally to messages that do not need a provider call. */
+export function getLocalChatReply(message: string): string | null {
   const trimmed = message.trim();
   if (!trimmed) return null;
+  if (BARE_IDENTIFIER_RE.test(trimmed) && !getEvidenceCatalog().has(trimmed.replace(/[.!?]$/, "").toUpperCase())) {
+    return "Could you tell me what you’d like help with?";
+  }
   // Let the prompt handle ambiguous or mixed requests that may have a store answer.
   if (STORE_DOMAIN_RE.test(trimmed)) {
     return null;

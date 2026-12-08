@@ -111,7 +111,6 @@ export default function ChatThread({
         initialDraft={edit?.text ?? initialDraft}
         focusOnMount={edit !== undefined}
         sending={sending}
-        reviewFailed={shownPending?.status === 'failed' && !editingFailed}
         disabled={load.status !== 'ready'}
         onDraftChange={onDraftChange}
         onSubmit={(text) => {

@@ -3,15 +3,6 @@ import type { ConversationSummary } from '../../api'
 import { ErrorBanner, PillButton, Skeleton } from '../ui'
 import { HistorySkeleton } from './ChatSkeletons'
 
-/** The time for today, otherwise the date. */
-function formatWhen(iso: string) {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    : date.toLocaleDateString([], { day: 'numeric', month: 'short' })
-}
-
 interface SidebarProps {
   conversations: ConversationSummary[] | null
   error: { message: string; retry: boolean } | null
@@ -34,9 +25,9 @@ export default function Sidebar({
   collapseRef,
 }: SidebarProps) {
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-3 p-4 max-md:px-5 max-md:pt-14">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="px-2 text-sm font-semibold text-slate-200">
+    <div className="relative flex h-full min-h-0 flex-col gap-3 p-4 max-md:px-5 max-md:pt-5">
+      <div className="mb-1 flex items-center justify-between gap-2 max-md:mb-3">
+        <h2 className="px-2 text-base max-md:text-2xl font-semibold tracking-[-0.01em] text-slate-100">
           Chats
         </h2>
         {onCollapse && (
@@ -72,7 +63,7 @@ export default function Sidebar({
         )}
         <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pb-32 [mask-image:linear-gradient(to_bottom,black_calc(100%-9rem),transparent)] md:pb-8 md:[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]">
           {!conversations && !error && <HistorySkeleton />}
-          {conversations?.map(({ id, title, updatedAt }) => (
+          {conversations?.map(({ id, title }) => (
             <li key={id}>
               <PillButton
                 variant="row"
@@ -81,11 +72,8 @@ export default function Sidebar({
                 aria-current={id === activeId ? 'page' : undefined}
                 onClick={() => onOpen(id)}
               >
-                <span className="flex w-full min-w-0 flex-col gap-0.5 text-left font-normal">
-                  <span className="truncate text-sm font-medium">{title}</span>
-                  <span className="text-[11px] text-muted-light/80 group-aria-[current=page]:text-muted">
-                    {formatWhen(updatedAt)}
-                  </span>
+                <span className="w-full min-w-0 truncate text-left text-sm font-medium">
+                  {title}
                 </span>
               </PillButton>
             </li>
