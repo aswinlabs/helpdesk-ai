@@ -10,13 +10,18 @@ export interface HistoryMessageLike {
   content: string;
 }
 
+/** Strip a trailing unpaired high surrogate left by UTF-16 slice(). */
+export function stripTrailingHighSurrogate(text: string): string {
+  return text.replace(/[\uD800-\uDBFF]$/, "");
+}
+
 /** Derive a safe conversation title (max 80 chars) from the first user message. */
 export function deriveTitle(firstMessage: string): string {
   const normalized = firstMessage.replace(/\s+/g, " ").trim();
   if (normalized.length <= MAX_CONVERSATION_TITLE_CHARS) {
     return normalized;
   }
-  return normalized.slice(0, MAX_CONVERSATION_TITLE_CHARS).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+  return stripTrailingHighSurrogate(normalized.slice(0, MAX_CONVERSATION_TITLE_CHARS)).trimEnd();
 }
 
 /** Build bounded LLM context: system prompt + recent history (<=20 msgs, <=3000 chars) + new message. */
@@ -31,7 +36,7 @@ export function buildChatMessages(
   for (let i = recent.length - 1; i >= 0 && charBudget > 0; i--) {
     const item = recent[i];
     if (item.content.length > charBudget) {
-      const content = item.content.slice(0, charBudget).replace(/[\uD800-\uDBFF]$/, "");
+      const content = stripTrailingHighSurrogate(item.content.slice(0, charBudget));
       if (content) selected.push({ role: item.role, content });
       charBudget = 0;
       break;

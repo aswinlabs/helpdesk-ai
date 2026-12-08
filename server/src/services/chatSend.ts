@@ -7,7 +7,7 @@ import {
   MAX_CONVERSATION_MESSAGES,
 } from "../models/Conversation.js";
 import type { AiProvider } from "./aiProvider.js";
-import { buildChatMessages, deriveTitle, type HistoryMessageLike } from "./chatContext.js";
+import { buildChatMessages, deriveTitle, stripTrailingHighSurrogate, type HistoryMessageLike } from "./chatContext.js";
 import { releaseQuota, reserveQuota } from "./quota.js";
 
 interface SendChatInput {
@@ -76,6 +76,9 @@ async function completeSend(
       throw new AppError(409, "REQUEST_CONFLICT", "requestId already used in another conversation");
     }
     const msgIndex = duplicateConv.messages.findIndex((m) => m.requestId === requestId);
+    if (!existingConv && msgIndex > 0) {
+      throw new AppError(409, "REQUEST_CONFLICT", "requestId already used in an existing conversation");
+    }
     const savedUserMsg = duplicateConv.messages[msgIndex];
     const savedAssistantMsg = duplicateConv.messages[msgIndex + 1];
 
@@ -122,7 +125,7 @@ async function completeSend(
     const result = await aiProvider.generateReply({ messages: contextMessages });
     const capped = result.content.slice(0, MAX_ASSISTANT_MESSAGE_CHARS);
     replyContent = (capped.length === MAX_ASSISTANT_MESSAGE_CHARS
-      ? capped.replace(/[\uD800-\uDBFF]$/, "")
+      ? stripTrailingHighSurrogate(capped)
       : capped).toWellFormed();
   } catch (err) {
     if (err instanceof AppError && err.code === "BUSY") {
