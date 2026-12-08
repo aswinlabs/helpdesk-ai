@@ -59,8 +59,8 @@ const envSchema = z
     AI_MAX_COMPLETION_TOKENS: z.coerce.number().int().positive().default(1024),
     AI_REASONING_EFFORT: z.string().optional().default(""),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
-    USER_DAILY_LIMIT: z.coerce.number().int().positive().default(10),
-    GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(40),
+    USER_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
+    GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(400),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production" && data.JWT_SECRET.trim().length < 32) {
