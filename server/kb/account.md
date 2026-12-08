@@ -2,7 +2,7 @@
 
 ## Store overview
 
-Northstar Demo Goods is a fictional demo store. Store support covers general questions about orders, shipping, returns, payments, and accounts. For a question about a specific order, ask a human agent through the support portal.
+Northstar Demo Goods is a fictional demo store. Store support covers general questions about products, pricing, orders, shipping, returns, payments, and accounts. For a question about a specific order, ask a human agent through the support portal.
 
 ## Account and login
 

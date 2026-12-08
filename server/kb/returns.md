@@ -14,7 +14,7 @@ Contact the support portal with your order number and the item you want to retur
 
 ## Refund timing
 
-Refunds (getting your money back) go to the original payment method within 5–7 business days after inspection. The count starts on the inspection date, not when the item is mailed or arrives. Ask the support portal to check an inspection date or refund status.
+Refunds go to the original payment method 5–7 business days after inspection (counted from inspection date). Save a refund request in this chat, or ask the support portal for status.
 
 ## Exchanges and replacements
 
@@ -22,4 +22,4 @@ The store does not process automatic exchanges. Return the original item if elig
 
 ## Items that become defective later
 
-If an item becomes defective after arrival, return it within 30 days of delivery.
+Items that arrive intact and become defective after use may be returned within 30 days of delivery, exempt from the unused/original-packaging rule (items damaged or missing on arrival must be reported within 7 days).

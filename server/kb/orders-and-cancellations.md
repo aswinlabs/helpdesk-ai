@@ -6,7 +6,7 @@ The dispatch confirmation email includes a parcel tracking link. If you can't fi
 
 ## Damaged or missing items
 
-Report damaged or missing items through the support portal within 7 days of delivery, including the order number and a photo.
+Report items damaged in transit or missing on delivery through the support portal within 7 days with order number and a photo (defective-after-use items have 30 days).
 
 ## Order cancellation
 
