@@ -46,6 +46,7 @@ const envSchema = z
     JWT_EXPIRES_IN: z.string().min(1).default("24h"),
     APP_ORIGIN: z.url({ protocol: /^https?$/, error: "APP_ORIGIN must be a valid HTTP or HTTPS URL" }),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+    PROXY_CLIENT_IP_SECRET: z.string().trim().optional().default(""),
 
     AI_BASE_URL: z.string().url().refine((value) => {
       const url = URL.parse(value);

@@ -1,6 +1,8 @@
+import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import bcrypt from "bcryptjs";
-import { Router, type CookieOptions, type Response } from "express";
-import rateLimit from "express-rate-limit";
+import { Router, type CookieOptions, type Request, type Response } from "express";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { isHttpsOrigin, type AppConfig } from "../config/env.js";
@@ -54,13 +56,32 @@ function sendAuthResponse(
   res.status(status).json({ user: serializeUser(user) });
 }
 
-function createAuthLimiter(maxAttempts: number, skipSuccessfulRequests: boolean) {
+function hasMatchingProxySecret(supplied: string | undefined, expected: string): boolean {
+  if (!expected || !supplied) return false;
+  const suppliedBuf = Buffer.from(supplied, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  return suppliedBuf.length === expectedBuf.length && timingSafeEqual(suppliedBuf, expectedBuf);
+}
+
+/** Resolve the rate-limit key from the verified Worker client IP header when present, else req.ip. */
+function resolveRateLimitKey(req: Request, proxyClientIpSecret: string): string {
+  if (hasMatchingProxySecret(req.get("x-proxy-secret"), proxyClientIpSecret)) {
+    const forwardedIp = req.get("x-real-client-ip")?.trim() ?? "";
+    if (isIP(forwardedIp) !== 0) {
+      return ipKeyGenerator(forwardedIp);
+    }
+  }
+  return ipKeyGenerator(req.ip ?? "");
+}
+
+function createAuthLimiter(maxAttempts: number, skipSuccessfulRequests: boolean, proxyClientIpSecret: string) {
   return rateLimit({
     windowMs: RATE_LIMIT_WINDOW_MS,
     limit: maxAttempts,
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests,
+    keyGenerator: (req) => resolveRateLimitKey(req, proxyClientIpSecret),
     handler: (_req, _res, next) => {
       next(new AppError(429, "RATE_LIMITED", "Too many attempts, please try again later"));
     },
@@ -73,8 +94,8 @@ export function createAuthRouter(config: AppConfig): Router {
   const cookieOpts = getCookieOptions(config);
   const bcryptRounds = config.NODE_ENV === "test" ? 4 : BCRYPT_ROUNDS;
   const authLimit = config.NODE_ENV === "test" ? 100 : 10;
-  const signupLimiter = createAuthLimiter(authLimit, false);
-  const loginLimiter = createAuthLimiter(authLimit, true);
+  const signupLimiter = createAuthLimiter(authLimit, false, config.PROXY_CLIENT_IP_SECRET);
+  const loginLimiter = createAuthLimiter(authLimit, true, config.PROXY_CLIENT_IP_SECRET);
   const dummyHashPromise = bcrypt.hash(DUMMY_PASSWORD, bcryptRounds);
   dummyHashPromise.catch(() => {});
 
