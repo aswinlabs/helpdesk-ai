@@ -1,11 +1,12 @@
 # Helpdesk AI
 
-Backend server built with Node.js, Express, TypeScript, and MongoDB.
+AI customer support chat with a React frontend, an Express API, and MongoDB conversation history.
 
 ## Structure
 
 ```text
 helpdesk-ai/
+├── client/           # React app and frontend container
 ├── server/
 │   ├── kb/
 │   │   ├── account.md
@@ -61,35 +62,54 @@ helpdesk-ai/
 
 ## Getting Started
 
-### Prerequisites
+### Run with Docker Compose
 
-- Node.js 22.12 or newer on the Node 22 line
-- npm
-- Docker (for local MongoDB)
+With Docker and Docker Compose v2.24 or newer, run this from the repository root.
 
-### Run Locally
+```bash
+docker compose up --build
+```
 
-1. Start MongoDB (`127.0.0.1:27017`):
-   ```bash
-   docker compose up -d mongo
-   ```
-2. Configure environment and start the server:
-   ```bash
-   cd server
-   cp .env.example .env
-   npm install
-   npm run dev
-   ```
+Open `http://localhost:8080`. The frontend proxies auth and chat requests to the API on the same origin, and MongoDB data persists in the `mongo_data` volume. Visit `http://localhost:8080/health` to check the database connection and AI configuration.
 
-The server listens on `http://localhost:3000` (or `process.env.PORT`). Note: `dotenv/config` reads `.env` from the current working directory, so run `npm run dev` / `npm start` from `server/`.
+To enable AI replies, copy `server/.env.example` to `server/.env` if it does not exist, then set `AI_API_KEY` to a key for the configured provider (Groq by default). Run `docker compose up -d server` to apply the change if the stack is already running. The next request to `/health` should report `aiConfigured: true`. Use `docker compose down` to stop the stack and keep its data.
+
+### Run with hot reload
+
+Use Node.js 22.12 or newer on the Node 22 line. Start local MongoDB from the repository root.
+
+```bash
+docker compose up -d mongo
+```
+
+In a second terminal, start the API. Set `AI_API_KEY` in `server/.env` to enable replies.
+
+```bash
+cd server
+test -f .env || cp .env.example .env
+npm ci
+npm run dev
+```
+
+From the repository root in a third terminal, start Vite.
+
+```bash
+cd client
+test -f .env || cp .env.example .env
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. The Vite proxy forwards API requests to `http://localhost:3000` by default.
 
 ### Build & Test
 
 ```bash
-cd server
-npm run build
-npm test
+(cd client && npm run build && npm test)
+(cd server && npm run build && npm test)
 ```
+
+The server tests need local MongoDB on port `27017`.
 
 ## Endpoints
 
@@ -110,7 +130,7 @@ npm test
 - Logout invalidates the session on all devices using a per-user token version. Tokens otherwise expire after 24 hours by default.
 - Duplicate signup returns `409 EMAIL_TAKEN`, which reveals that the email is registered.
 - Minute limits are in memory, apply to a single server instance, and reset on restart. The chat limit counts new generation attempts and identical in-flight retries (4 per minute per user). A saved reply is returned when the same user retries with the same `requestId` and message. A follow-up must also repeat its `conversationId` or it returns `409 REQUEST_CONFLICT`. A first message retried without `conversationId` returns its saved pair.
-- A conversation stores at most 100 messages (50 exchanges). The next send returns `409 CONVERSATION_FULL`. Concurrent sends with different request IDs can use the same earlier history. At the conversation cap, a losing concurrent request can still spend a provider call and one unit from both daily quotas. Provider failures retain quota, except that an upstream 429 triggers a best-effort refund. Daily quotas default to 50 user / 100 global messages per day in `.env.example` and reset at midnight UTC. Public signup has no CAPTCHA or email verification, so multiple accounts can exhaust the shared global daily limit.
+- A conversation stores at most 100 messages (50 exchanges). The next send returns `409 CONVERSATION_FULL`. Concurrent sends with different request IDs can use the same earlier history. At the conversation cap, a losing concurrent request can still spend a provider call and one unit from both daily quotas. Provider failures retain quota, except that an upstream 429 triggers a best-effort refund. Daily quotas default to 200 messages per user and 400 globally per day and reset at midnight UTC. Public signup has no CAPTCHA or email verification, so multiple accounts can exhaust the shared global daily limit.
 - Active-send coordination is process-local to one backend instance. Saved replies survive restarts in MongoDB.
 - A retry after a provider timeout starts a new attempt. The original quota charge stays, and the retry uses another unit from each daily quota.
 - The shutdown handler force-exits after eight seconds. A redeploy can interrupt a send before the reply is saved. Retrying the same request ID recovers the pair if the save completed.
