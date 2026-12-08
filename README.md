@@ -106,17 +106,18 @@ npm test
 
 ## Demo limitations
 
+- The support portal and the support address are fictional placeholders (the .example domain is reserved and cannot receive mail); no tickets are created.
 - Logout invalidates the session on all devices using a per-user token version. Tokens otherwise expire after 24 hours by default.
 - Duplicate signup returns `409 EMAIL_TAKEN`, which reveals that the email is registered.
-- Minute limits are in memory, apply to a single server instance, and reset on restart. The chat limit counts new generation attempts and identical in-flight retries (4 per minute per user). Retries of an already-saved request ID return the stored reply.
+- Minute limits are in memory, apply to a single server instance, and reset on restart. The chat limit counts new generation attempts and identical in-flight retries (4 per minute per user). A saved reply is returned when the same user retries with the same `requestId` and message. A follow-up must also repeat its `conversationId` or it returns `409 REQUEST_CONFLICT`. A first message retried without `conversationId` returns its saved pair.
 - A conversation stores at most 100 messages (50 exchanges). The next send returns `409 CONVERSATION_FULL`. Concurrent sends with different request IDs can use the same earlier history. At the conversation cap, a losing concurrent request can still spend a provider call and one unit from both daily quotas. Provider failures retain quota, except that an upstream 429 triggers a best-effort refund. Daily quotas default to 50 user / 100 global messages per day in `.env.example` and reset at midnight UTC. Public signup has no CAPTCHA or email verification, so multiple accounts can exhaust the shared global daily limit.
 - Active-send coordination is process-local to one backend instance. Saved replies survive restarts in MongoDB.
 - A retry after a provider timeout starts a new attempt. The original quota charge stays, and the retry uses another unit from each daily quota.
 - The shutdown handler force-exits after eight seconds. A redeploy can interrupt a send before the reply is saved. Retrying the same request ID recovers the pair if the save completed.
 - Compose runs local MongoDB without authentication and publishes it only on loopback.
-- The topic restriction is prompt-based and provides no security boundary. The provider sees up to 20 recent history messages within a 3,000-character history budget, plus the new message and system prompt.
+- The provider selects evidence from the KB for general questions. The server checks the selection against the current question and writes replies from approved KB excerpts or fixed support messages. Personal refund or return requests are referred to human support. The provider sees up to 20 recent history messages within a 3,000-character history budget, plus the new message and system prompt.
 - Knowledge is read through one function, `getKnowledge(question)`, which returns the whole KB (static prompt-context grounding, not RAG). The server loads `server/kb/*.md` at startup and caps the combined text at 5,000 characters.
-- The Origin guard requires an `Origin` header (when present) to exactly match `APP_ORIGIN`. The provider response body is capped at 256 KiB during reading before the 16,000-character stored reply limit is applied. Non-empty truncated completions (`finish_reason: "length"`) are intentionally accepted and persisted.
+- The Origin guard compares a supplied `Origin` header with the canonical origin of `APP_ORIGIN`. The provider response body is capped at 256 KiB during reading. A non-blank completion with `finish_reason: "length"` can still produce a grounded reply if its decision validates. An incomplete decision receives the standard support fallback.
 - With a blank `AI_API_KEY`, a new send returns `503 AI_NOT_CONFIGURED`. Use HTTPS for the deployed `AI_BASE_URL` and reserve HTTP for local loopback testing.
 - Free-tier hosting can have cold starts. Choose an Atlas network allowlist based on the deployed service's outbound traffic and use a database user scoped to the demo database. If the deployment needs an open allowlist, document that choice with the deployment details.
 
@@ -129,5 +130,5 @@ To add a knowledge-base document, place a `.md` file in `server/kb/` with one `#
 - **Docker base image:** Alpine (`node:22-alpine`), because `bcryptjs` is pure JS and has no native build step.
 - **Module format:** ESM (`"type": "module"`, `NodeNext` resolution) with `.js` import specifiers instead of CommonJS.
 - **Password hashing & test tuning:** Uses `bcryptjs` (pure JS); `bcryptRounds` (`4` in test, `12` otherwise) and auth rate-limit max (`100` in test, `10` otherwise) are derived from `NODE_ENV` instead of extra env variables.
-- **Origin check:** Mutation requests with an `Origin` header must exactly match the configured `APP_ORIGIN` origin. In `NODE_ENV=production`, `APP_ORIGIN` must use `https://` (except loopback hosts for local Docker HTTP testing).
+- **Origin check:** On mutation requests, a supplied `Origin` header is compared with the canonical origin of `APP_ORIGIN`. In `NODE_ENV=production`, `APP_ORIGIN` must use `https://` (except loopback hosts for local Docker HTTP testing).
 - **Error handling:** Body-parser `4xx` errors (e.g., `415` on unsupported charset) are forwarded cleanly with their `4xx` status instead of `500`.

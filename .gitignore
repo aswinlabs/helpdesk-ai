@@ -20,3 +20,7 @@ Thumbs.db
 
 # Agent local memory
 .agents/
+
+# Third-party design references (local only)
+design-refs/
+*.zip
