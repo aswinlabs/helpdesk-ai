@@ -23,12 +23,27 @@ type Session =
 
 const SESSION_EVENT = 'helpdesk-session-change'
 
-function notifySessionChange() {
+function readSessionMarker() {
   try {
-    localStorage.setItem(SESSION_EVENT, `${Date.now()}-${Math.random()}`)
+    return localStorage.getItem(SESSION_EVENT)
+  } catch {
+    return null
+  }
+}
+
+function notifySessionChange() {
+  const marker = `${Date.now()}-${Math.random()}`
+  try {
+    localStorage.setItem(SESSION_EVENT, marker)
+    return marker
   } catch {
     // Focus and request-time checks also work when storage is unavailable.
+    return null
   }
+}
+
+function withAuthLock<T>(action: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request(SESSION_EVENT, action) : action()
 }
 
 function invalidFields(err: unknown): FormError['invalid'] {
@@ -52,6 +67,9 @@ export function useAuth(mode: AuthMode = 'sign-in') {
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState<FormError | null>(null)
   const activeUser = useRef<AuthUser | null>(null)
+  const sessionMarker = useRef<string | null>(null)
+  const submitting = useRef(false)
+  const loggingOut = useRef(false)
   const sessionCheck = useRef<{ user: AuthUser; result: Promise<boolean>; pending: boolean } | null>(null)
   const user = session.status === 'signed-in' ? session.user : null
   // True once the user has signed in or out, so a page load never moves focus.
@@ -61,15 +79,23 @@ export function useAuth(mode: AuthMode = 'sign-in') {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    const marker = readSessionMarker()
+    const changedWhileLoading = () => {
+      if (signal.aborted) return true
+      if (readSessionMarker() === marker) return false
+      setAttempt((n) => n + 1)
+      return true
+    }
 
     me({ signal }).then(
       ({ user }) => {
-        if (signal.aborted) return
+        if (changedWhileLoading()) return
+        sessionMarker.current = marker
         activeUser.current = user
         setSession({ status: 'signed-in', user })
       },
       (err: unknown) => {
-        if (signal.aborted) return
+        if (changedWhileLoading()) return
         const message = describeError(err)
         setSession(
           message ? { status: 'failed', message, retry: isRetryable(err) } : { status: 'signed-out' },
@@ -98,7 +124,7 @@ export function useAuth(mode: AuthMode = 'sign-in') {
   const canSubmit = !busy && email.trim() !== '' && password !== ''
 
   async function submit() {
-    if (!canSubmit) return
+    if (!canSubmit || submitting.current) return
 
     const validated = validateAuthCredentials(email, password)
     if (!validated.ok) {
@@ -106,32 +132,38 @@ export function useAuth(mode: AuthMode = 'sign-in') {
       return
     }
 
+    submitting.current = true
     setBusy(true)
     if (!error?.retry) setError(null)
     try {
       const authenticate = mode === 'sign-in' ? login : signup
-      const { user } = await authenticate(validated.data)
-      activeUser.current = user
-      setError(null)
-      setSession({ status: 'signed-in', user })
-      setMoveFocus(true)
-      setEmail('')
-      setPassword('')
-      setShowPassword(false)
-      notifySessionChange()
-      navigate(returnTo ?? '/', { replace: true })
+      await withAuthLock(async () => {
+        const { user } = await authenticate(validated.data)
+        sessionMarker.current = notifySessionChange()
+        activeUser.current = user
+        setError(null)
+        setSession({ status: 'signed-in', user })
+        setMoveFocus(true)
+        setEmail('')
+        setPassword('')
+        setShowPassword(false)
+        navigate(returnTo ?? '/', { replace: true })
+      })
     } catch (err) {
       const message = describeError(err, mode === 'sign-in' ? mode : undefined)
       if (message) setError({ message, retry: isRetryable(err), invalid: invalidFields(err) })
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
-  const isSessionCurrent = useCallback(() => user !== null && activeUser.current === user, [user])
+  const isSessionCurrent = useCallback(() =>
+    user !== null && activeUser.current === user && sessionMarker.current === readSessionMarker(),
+  [user])
 
   const expireSession = useCallback(() => {
-    if (!isSessionCurrent()) return
+    if (!user || activeUser.current !== user) return
     activeUser.current = null
     sessionCheck.current = null
     setError(null)
@@ -140,10 +172,13 @@ export function useAuth(mode: AuthMode = 'sign-in') {
     setSession({ status: 'signed-out' })
     setMoveFocus(true)
     navigate('/login', { replace: true })
-  }, [isSessionCurrent, navigate])
+  }, [user, navigate])
 
   const verifySession = useCallback((refresh = false): Promise<boolean> => {
-    if (!user || !isSessionCurrent()) return Promise.resolve(false)
+    if (!user || !isSessionCurrent()) {
+      expireSession()
+      return Promise.resolve(false)
+    }
     if (!refresh && sessionCheck.current?.user === user && sessionCheck.current.pending) {
       return sessionCheck.current.result
     }
@@ -178,34 +213,38 @@ export function useAuth(mode: AuthMode = 'sign-in') {
       if (document.visibilityState === 'visible') void verifySession().catch(() => {})
     }
     const checkOnStorage = (event: StorageEvent) => {
-      if (event.key === SESSION_EVENT) void verifySession(true).catch(() => {})
+      if ((event.key === SESSION_EVENT || event.key === null) && !isSessionCurrent()) expireSession()
     }
     window.addEventListener('focus', checkOnFocus)
     window.addEventListener('storage', checkOnStorage)
     document.addEventListener('visibilitychange', checkOnFocus)
+    if (!isSessionCurrent()) expireSession()
     return () => {
       window.removeEventListener('focus', checkOnFocus)
       window.removeEventListener('storage', checkOnStorage)
       document.removeEventListener('visibilitychange', checkOnFocus)
     }
-  }, [user, verifySession])
+  }, [user, verifySession, isSessionCurrent, expireSession])
 
   async function signOut() {
-    if (signingOut || !isSessionCurrent()) return
+    if (loggingOut.current || !isSessionCurrent()) return
+    loggingOut.current = true
     setSigningOut(true)
     setSignOutError(null)
     try {
-      if (!await verifySession() || !isSessionCurrent()) return
-      await logout()
-      if (!isSessionCurrent()) return
-      notifySessionChange()
-      expireSession()
+      await withAuthLock(async () => {
+        if (!await verifySession(true) || !isSessionCurrent()) return
+        await logout()
+        sessionMarker.current = notifySessionChange()
+        expireSession()
+      })
     } catch (err) {
       if (!isSessionCurrent()) return
       const message = describeError(err)
       if (message) setSignOutError({ message, retry: isRetryable(err) })
       else expireSession()
     } finally {
+      loggingOut.current = false
       if (isSessionCurrent()) setSigningOut(false)
     }
   }

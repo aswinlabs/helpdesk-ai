@@ -204,7 +204,7 @@ export default function AuthForm({
         <WakingUpHint visible={wakingUp} />
       </form>
 
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-center font-sans text-[15px] font-[460] text-subtle-light">
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-center font-sans text-[15px] font-[460] text-slate-200">
         <span>{signingIn ? 'New here?' : 'Already have an account?'}</span>
         <PillButton
           variant="text-light"

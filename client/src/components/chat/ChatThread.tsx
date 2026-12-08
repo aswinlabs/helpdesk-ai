@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessage } from '../../api'
 import { useChat, type ChatSession, type PendingMessage } from '../../hooks/useChat'
 import { useSlowRequest } from '../../hooks/useSlowRequest'
@@ -27,12 +27,14 @@ export default function ChatThread({
 }: ChatThreadProps) {
   const chat = useChat(conversationId, session)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [edit, setEdit] = useState<{ version: number; requestId: string; text: string }>()
   const { load } = chat
   const messages = useMemo(() => mergeMessages(chat.messages, replies), [chat.messages, replies])
   const sending = pending?.status === 'sending'
   const slow = useSlowRequest(sending)
   const shownPending = pending && !messages.some((message) => message.requestId === pending.requestId)
     ? pending : null
+  const editingFailed = shownPending?.status === 'failed' && edit?.requestId === shownPending.requestId
   const shouldFocus = useRef(focusOnOpen)
 
   useEffect(() => {
@@ -47,9 +49,19 @@ export default function ChatThread({
         messages={messages}
         pending={shownPending}
         slow={slow}
-        onRetry={() => {
+        onRetry={editingFailed ? undefined : () => {
           onRetry()
           inputRef.current?.focus()
+        }}
+        onEdit={editingFailed ? undefined : () => {
+          if (shownPending?.status !== 'failed') return
+          const draft = inputRef.current?.value
+          const text = draft && draft !== shownPending.message
+            ? `${draft}\n\n${shownPending.message}` : shownPending.message
+          onDraftChange(text)
+          setEdit((previous) => ({
+            version: (previous?.version ?? 0) + 1, requestId: shownPending.requestId, text,
+          }))
         }}
         empty={
           load.status === 'ready' ? (
@@ -76,12 +88,19 @@ export default function ChatThread({
       />
 
       <Composer
+        key={edit?.version ?? 0}
         inputRef={inputRef}
-        initialDraft={initialDraft}
+        initialDraft={edit?.text ?? initialDraft}
+        focusOnMount={edit !== undefined}
         sending={sending}
+        reviewFailed={shownPending?.status === 'failed' && !editingFailed}
         disabled={load.status !== 'ready'}
         onDraftChange={onDraftChange}
-        onSubmit={onSubmit}
+        onSubmit={(text) => {
+          if (!onSubmit(text)) return false
+          if (edit) setEdit({ ...edit, requestId: '' })
+          return true
+        }}
       />
     </>
   )

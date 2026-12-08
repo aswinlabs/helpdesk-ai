@@ -23,6 +23,10 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
       return 'That email already has an account.'
     case 'VALIDATION_ERROR':
       return err.message
+    case 'PAYLOAD_TOO_LARGE':
+      return 'That request is too large. Shorten your message and try again.'
+    case 'INVALID_REQUEST':
+      return 'The server could not read the request.'
     case 'FORBIDDEN':
       return "The server refused a request from this site."
     case 'NOT_FOUND':
@@ -40,6 +44,8 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
       return 'This chat is full. Start a new one.'
     case 'AI_NOT_CONFIGURED':
       return "The assistant isn't available right now."
+    case 'AI_PROVIDER_ERROR':
+      return 'The assistant could not reply. Try again.'
     default:
       return FALLBACK_MESSAGE
   }

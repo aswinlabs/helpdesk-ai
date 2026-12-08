@@ -20,7 +20,7 @@ export function useHistory(session: ChatSession) {
       try {
         if (!await verify() || signal.aborted || !isCurrent()) return
         const list = await listConversations({ signal })
-        if (signal.aborted || !isCurrent()) return
+        if (signal.aborted || !isCurrent() || !await verify(true) || signal.aborted || !isCurrent()) return
         setConversations(list)
         setError(null)
       } catch (err) {

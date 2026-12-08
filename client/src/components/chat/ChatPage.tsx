@@ -119,7 +119,7 @@ export default function ChatPage({
             if (event.clientX < left || event.clientX >= right) event.currentTarget.close()
           }}
         >
-          <Sidebar {...sidebar} onCollapse={() => mobileDrawer.current?.close()} />
+          <Sidebar {...sidebar} />
         </dialog>
       )}
 
@@ -127,11 +127,11 @@ export default function ChatPage({
         <aside
           inert={!desktopOpen}
           className={`hidden shrink-0 overflow-hidden md:block motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)] ${
-            desktopOpen ? 'w-88 xl:w-96 motion-safe:starting:w-0' : 'w-0'
+            desktopOpen ? 'w-[min(22rem,46vw)] xl:w-[min(24rem,40vw)] motion-safe:starting:w-0' : 'w-0'
           }`}
         >
           <div
-            className={`m-3 mr-0 h-[calc(100%-1.5rem)] w-85 rounded-3xl border border-white/10 bg-surface-ink/60 backdrop-blur-md xl:w-93 motion-safe:transition-[opacity,translate] motion-safe:duration-300 ${
+            className={`m-3 mr-0 h-[calc(100%-1.5rem)] w-[calc(min(22rem,46vw)-0.75rem)] rounded-3xl border border-white/10 bg-surface-ink/60 backdrop-blur-md xl:w-[calc(min(24rem,40vw)-0.75rem)] motion-safe:transition-[opacity,translate] motion-safe:duration-300 ${
               desktopOpen ? 'translate-x-0 opacity-100' : '-translate-x-3 opacity-0'
             }`}
           >
@@ -148,14 +148,21 @@ export default function ChatPage({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex shrink-0 items-center justify-between gap-2 p-5">
+        <header className="relative grid shrink-0 grid-cols-[minmax(min-content,1fr)_auto_minmax(min-content,1fr)] items-center gap-1 px-[clamp(0.75rem,3vw,1.25rem)] py-5">
           <div className="flex items-center">
+            {!hasHistory && pending && (
+              <PillButton variant="glass" icon className="size-[44px]!" aria-label="New chat" title="New chat" onClick={newChat}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </PillButton>
+            )}
             {hasHistory && (
               <>
                 <PillButton
                   variant="glass"
                   icon
-                  className="md:hidden"
+                  className="size-[44px]! md:hidden"
                   aria-label="Show chats"
                   aria-haspopup="dialog"
                   title="Show chats"
@@ -191,7 +198,7 @@ export default function ChatPage({
             )}
           </div>
 
-          <Brand className="pointer-events-none absolute left-1/2 -translate-x-1/2" />
+          <Brand className="text-center" />
           {/* For screen readers, and where focus goes after signing in. */}
           <h1 ref={moveFocus ? focusOnMount : undefined} tabIndex={-1} className="sr-only">
             Helpdesk AI chat

@@ -27,7 +27,7 @@ export default function AccountMenu({
         icon
         popoverTarget={MENU_ID}
         aria-label={`Account: ${email}`}
-        className="uppercase"
+        className="size-[44px]! justify-self-end uppercase"
       >
         {initial}
       </PillButton>

@@ -7,7 +7,9 @@ const MAX_HEIGHT_PX = 160
 interface Props {
   inputRef: RefObject<HTMLTextAreaElement | null>
   initialDraft: string
+  focusOnMount: boolean
   sending: boolean
+  reviewFailed: boolean
   disabled: boolean
   onDraftChange: (value: string) => void
   onSubmit: (text: string) => boolean
@@ -16,14 +18,16 @@ interface Props {
 export default function Composer({
   inputRef,
   initialDraft,
+  focusOnMount,
   sending,
+  reviewFailed,
   disabled,
   onDraftChange,
   onSubmit,
 }: Props) {
   const [draft, setDraft] = useState(initialDraft)
   const length = draft.trim().length
-  const canSend = !disabled && !sending && prepareMessage(draft).ok
+  const canSend = !disabled && !sending && !reviewFailed && prepareMessage(draft).ok
 
   function changeDraft(value: string) {
     setDraft(value)
@@ -36,6 +40,10 @@ export default function Composer({
       inputRef.current?.focus()
     }
   }
+
+  useLayoutEffect(() => {
+    if (focusOnMount) inputRef.current?.focus()
+  }, [focusOnMount, inputRef])
 
   useLayoutEffect(() => {
     const element = inputRef.current

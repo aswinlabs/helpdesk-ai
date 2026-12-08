@@ -5,7 +5,7 @@ import { createRequestId, mergeMessages, prepareMessage } from '../utils/chatMes
 import { describeError, isRetryable } from '../utils/errors'
 
 export interface ChatSession {
-  verifySession: () => Promise<boolean>
+  verifySession: (refresh?: boolean) => Promise<boolean>
   isSessionCurrent: () => boolean
   onSessionExpired: () => void
 }
@@ -43,7 +43,7 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
         if (!await verifySession() || !isSessionCurrent()) return
         posted = true
         const reply = await sendMessage(input)
-        if (!isSessionCurrent()) return
+        if (!isSessionCurrent() || !await verifySession(true) || !isSessionCurrent()) return
 
         setThreads((previous) => {
           const current = previous.get(thread) ?? emptySends
@@ -64,7 +64,8 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
           return
         }
 
-        const retry = !posted || isRetryable(err)
+        const retry = !posted || isRetryable(err) ||
+          (err instanceof ApiError && err.code === 'UNKNOWN' && err.status >= 200 && err.status < 300)
         const mayUseQuota = posted && retry && (!(err instanceof ApiError) || err.code !== 'BUSY')
         const message = describeError(err) ?? 'Please sign in again.'
         const error = mayUseQuota ? `${message} Retrying may use another message allowance.` : message
@@ -85,7 +86,13 @@ export function useChatSends({ verifySession, isSessionCurrent, onSessionExpired
     forThread: (thread: string) => threads.get(thread) ?? emptySends,
     submit: (thread: string, conversationId: string | undefined, text: string) => {
       const prepared = prepareMessage(text)
-      return prepared.ok && send(thread, {
+      if (!prepared.ok) return false
+      const pending = threads.get(thread)?.pending
+      if (pending?.status === 'failed' && pending.retry && pending.message === prepared.text) {
+        const { requestId, conversationId, message } = pending
+        return send(thread, { requestId, conversationId, message })
+      }
+      return send(thread, {
         message: prepared.text,
         requestId: createRequestId(),
         conversationId,
@@ -121,7 +128,7 @@ export function useChat(conversationId: string | undefined, session: ChatSession
       try {
         if (!await verify() || signal.aborted || !isCurrent()) return
         const conversation = await getConversation(id, { signal })
-        if (signal.aborted || !isCurrent()) return
+        if (signal.aborted || !isCurrent() || !await verify(true) || signal.aborted || !isCurrent()) return
         setMessages(conversation.messages)
         setLoad({ status: 'ready' })
       } catch (err) {

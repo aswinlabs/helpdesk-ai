@@ -9,6 +9,16 @@ describe('chat errors', () => {
     expect(describeError(error(400, 'INVALID_ID'))).toBe(describeError(error(404, 'NOT_FOUND')))
   })
 
+  it('distinguishes a request the user can shorten from an unreadable request', () => {
+    expect(describeError(error(413, 'PAYLOAD_TOO_LARGE'))).toContain('Shorten your message')
+    expect(describeError(error(400, 'INVALID_REQUEST'))).toContain('could not read')
+    expect(isRetryable(error(413, 'PAYLOAD_TOO_LARGE'))).toBe(false)
+  })
+
+  it('describes a provider failure as a missing assistant reply', () => {
+    expect(describeError(error(502, 'AI_PROVIDER_ERROR'))).toContain('assistant could not reply')
+  })
+
   it.each([
     [429, 'BUSY'],
     [502, 'AI_PROVIDER_ERROR'],

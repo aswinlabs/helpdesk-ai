@@ -15,7 +15,7 @@ function Bubble({ role, children }: { role: ChatMessage['role']; children: strin
       : 'self-start bg-white text-surface-ink'
   return (
     <div
-      className={`max-w-[85%] rounded-3xl px-5 py-3 text-[15px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] ${look} ${fadeIn}`}
+      className={`max-w-[85%] rounded-3xl px-5 py-3 text-[0.9375rem] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] ${look} ${fadeIn}`}
     >
       <span className="sr-only">{role === 'user' ? 'You: ' : 'Assistant: '}</span>
       {children}
@@ -27,12 +27,13 @@ interface Props {
   messages: ChatMessage[]
   pending: PendingMessage | null
   slow: boolean
-  onRetry: () => void
+  onRetry?: () => void
+  onEdit?: () => void
   /** Shown while there are no messages. */
   empty: ReactNode
 }
 
-export default function MessageList({ messages, pending, slow, onRetry, empty }: Props) {
+export default function MessageList({ messages, pending, slow, onRetry, onEdit, empty }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
   const lastSend = useRef<PendingMessage | null>(null)
@@ -65,7 +66,7 @@ export default function MessageList({ messages, pending, slow, onRetry, empty }:
     <div
       ref={scroller}
       // relative keeps the hidden "You:" labels from stretching the page.
-      className="relative min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_2rem)]"
+      className="relative min-h-0 flex-1 overflow-y-auto"
       onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
         atBottom.current = scrollHeight - scrollTop - clientHeight < NEAR_BOTTOM_PX
@@ -84,11 +85,11 @@ export default function MessageList({ messages, pending, slow, onRetry, empty }:
 
         {pending?.status === 'failed' && (
           <div
-            role="alert"
             className="mt-2 flex flex-wrap items-center justify-end gap-x-3 self-end rounded-3xl bg-error-dark-surface/80 px-4 py-1 text-sm text-error-dark"
           >
-            <span>{pending.error}</span>
-            {pending.retry && <PillButton variant="text-light" onClick={onRetry}>Retry</PillButton>}
+            <span role="alert">{pending.error}</span>
+            {pending.retry && onRetry && <PillButton variant="text-light" onClick={onRetry}>Retry</PillButton>}
+            {onEdit && <PillButton variant="text-light" onClick={onEdit}>Edit message</PillButton>}
           </div>
         )}
 
