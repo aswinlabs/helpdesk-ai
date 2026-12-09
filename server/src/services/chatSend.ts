@@ -11,7 +11,7 @@ import { NO_INFO_LINE } from "../prompts/systemPrompt.js";
 import type { AiProvider } from "./aiProvider.js";
 import { productsReply, type Reply } from "./catalog.js";
 import { buildChatMessages, deriveTitle, type HistoryMessageLike } from "./chatContext.js";
-import { getLocalChatReply, renderGroundedReply } from "./groundedReply.js";
+import { getLocalChatReply, getTicketConsentReply, renderGroundedReply } from "./groundedReply.js";
 import { releaseQuota, reserveQuota } from "./quota.js";
 
 interface SendChatInput {
@@ -126,8 +126,10 @@ async function completeSend(
     };
   }
 
+  const ticketConsent = category === undefined ? getTicketConsentReply(message, existingConv?.messages.at(-1)) : null;
+
   // 3. Soft-fail if AI provider is not configured
-  if (category === undefined && !aiProvider.isConfigured()) {
+  if (category === undefined && !ticketConsent && !aiProvider.isConfigured()) {
     throw new AppError(
       503,
       "AI_NOT_CONFIGURED",
@@ -149,7 +151,7 @@ async function completeSend(
   if (category !== undefined && !categoryReply) {
     throw new AppError(400, "VALIDATION_ERROR", "Unknown category");
   }
-  const reply = categoryReply ?? (
+  const reply = categoryReply ?? ticketConsent ?? (
     localReply ? { content: localReply } : await generateAiReply(input, existingConv?.messages ?? [])
   );
 
@@ -175,6 +177,8 @@ async function completeSend(
         _id: existingConv._id,
         userId,
         "messages.98": mongoose.trusted({ $exists: false }),
+        // Consent applies only while the offer is still the last saved message.
+        ...(ticketConsent && { [`messages.${existingConv.messages.length}`]: mongoose.trusted({ $exists: false }) }),
       },
       {
         $push: { messages: { $each: [userMsg, assistantMsg] } },
@@ -188,6 +192,9 @@ async function completeSend(
         .lean();
       if (!stillExists) {
         throw new AppError(404, "NOT_FOUND", "Conversation not found");
+      }
+      if (ticketConsent) {
+        throw new AppError(409, "CONVERSATION_UPDATED", "This chat changed. Reload it and check the latest message.");
       }
       throw conversationFullError();
     }

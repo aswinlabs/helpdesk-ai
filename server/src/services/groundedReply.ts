@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { hasUnsafeTextControls, hasVisibleText } from "../lib/textControls.js";
 import { MAX_ASSISTANT_MESSAGE_CHARS } from "../models/Conversation.js";
-import { getKnowledge, HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE, REFUSAL_LINE, SUPPORT_EMAIL, TICKET_FORM_LINE } from "../prompts/systemPrompt.js";
+import { getKnowledge, HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE, REFUSAL_LINE, SUPPORT_EMAIL, TICKET_DECLINED_LINE, TICKET_FORM_LINE } from "../prompts/systemPrompt.js";
 import { categoriesReply, getCatalog, productsReply, type Reply } from "./catalog.js";
+import type { HistoryMessageLike } from "./chatContext.js";
 
 const requiredHeadings = [
   "Return window and eligibility",
@@ -23,6 +24,7 @@ const requiredHeadings = [
 ];
 
 const greetingLine = "Hello! How can I help with a question about our store?";
+const ticketFormReply: Reply = { content: TICKET_FORM_LINE, ui: { type: "refund_help" } };
 
 const decisionSchema = z.discriminatedUnion("outcome", [
   z.strictObject({
@@ -103,6 +105,18 @@ const OFF_TOPIC_PATTERNS: readonly RegExp[] = [
 
 const BARE_IDENTIFIER_RE = /^(?:[a-z]{1,3}[ \t]+(?=\d))?#?(?=[a-z0-9-]*\d)[a-z0-9]+(?:-[a-z0-9]+)*[.!?]?$/i;
 
+export function getTicketConsentReply(message: string, previous?: HistoryMessageLike): Reply | null {
+  if (previous?.role !== "assistant" ||
+      (previous.content !== REFUND_OFFER_LINE && previous.content !== REFUND_CALL_OFFER_LINE)) {
+    return null;
+  }
+
+  const consent = message.trim();
+  if (/^(?:yes|ok|okay|please do)[.!]?$/i.test(consent)) return ticketFormReply;
+  if (/^no(?:,? thanks)?[.!]?$/i.test(consent)) return { content: TICKET_DECLINED_LINE };
+  return null;
+}
+
 /** Respond locally to messages that do not need a provider call. */
 export function getLocalChatReply(message: string): string | null {
   const trimmed = message.trim();
@@ -160,7 +174,7 @@ export function renderGroundedReply(rawReply: string): Reply {
   if (decision.outcome === "refund_help") return { content: REFUND_OFFER_LINE };
   if (decision.outcome === "refund_call") return { content: REFUND_CALL_OFFER_LINE };
   if (decision.outcome === "no_call") return { content: NO_CALL_LINE };
-  if (decision.outcome === "ticket_form") return { content: TICKET_FORM_LINE, ui: { type: "refund_help" } };
+  if (decision.outcome === "ticket_form") return ticketFormReply;
   if (decision.outcome === "products") {
     const requested = decision.category.trim().toLowerCase();
     const category = [...getCatalog().keys()].find((name) => name.toLowerCase() === requested);

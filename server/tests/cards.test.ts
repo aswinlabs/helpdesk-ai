@@ -2,23 +2,26 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { AppError } from "../src/lib/AppError.js";
 import { SENSITIVE_DATA_MESSAGE } from "../src/lib/sensitiveData.js";
 import { Conversation } from "../src/models/Conversation.js";
 import { Ticket } from "../src/models/Ticket.js";
 import { Usage } from "../src/models/Usage.js";
-import { HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE } from "../src/prompts/systemPrompt.js";
+import { HANDOFF_LINE, NO_CALL_LINE, NO_INFO_LINE, REFUND_CALL_OFFER_LINE, REFUND_OFFER_LINE, TICKET_DECLINED_LINE } from "../src/prompts/systemPrompt.js";
 import { getCatalog, parseCatalog } from "../src/services/catalog.js";
+import type { AiGenerateInput } from "../src/services/aiProvider.js";
+import { sendChatMessage } from "../src/services/chatSend.js";
 import { testConfig } from "./setup.js";
 
-async function setup(reply = "Plain answer", email = "cards@example.com", configured = true) {
+async function setup(reply: string | ((calls: number, input: AiGenerateInput) => string) = "Plain answer", email = "cards@example.com", configured = true) {
   let calls = 0;
   const app = createApp({
     config: testConfig,
     aiProvider: {
       isConfigured: () => configured,
-      async generateReply() {
+      async generateReply(input) {
         calls += 1;
-        return { content: reply };
+        return { content: typeof reply === "string" ? reply : reply(calls, input) };
       },
     },
   });
@@ -108,11 +111,24 @@ describe("product cards", () => {
 });
 
 describe("refund tickets", () => {
+  function setupRefundOffer(outcome: "refund_help" | "refund_call") {
+    return setup((calls) => {
+      if (calls === 1) return JSON.stringify({ outcome });
+      throw new AppError(502, "AI_PROVIDER_ERROR", "AI service failed to respond");
+    });
+  }
+
   async function offer() {
-    const context = await setup('{"outcome":"ticket_form"}');
-    const res = await context.agent.post("/chat/send").send(send("yes")).expect(200);
+    const context = await setupRefundOffer("refund_help");
+    const first = await context.agent.post("/chat/send").send(send("I want my money back")).expect(200);
+    expect(first.body.messages[1].content).toBe(REFUND_OFFER_LINE);
+    const confirmation = send("yes", { conversationId: first.body.conversationId });
+    const res = await context.agent.post("/chat/send").send(confirmation).expect(200);
     const message = res.body.messages[1];
     expect(message.ui).toEqual({ type: "refund_help" });
+    await context.agent.post("/chat/send").send(confirmation).expect(200, res.body);
+    expect(context.calls()).toBe(1);
+    expect(await Ticket.countDocuments()).toBe(0);
     const body = {
       conversationId: res.body.conversationId as string,
       messageId: message.id as string,
@@ -121,6 +137,64 @@ describe("refund tickets", () => {
     };
     return { ...context, body };
   }
+
+  it("lets a customer decline a refund call ticket offer without calling the provider", async () => {
+    const { agent, calls } = await setupRefundOffer("refund_call");
+    const first = await agent.post("/chat/send").send(send("Can you call me about my refund?")).expect(200);
+    const next = await agent.post("/chat/send")
+      .send(send("No, thanks.", { conversationId: first.body.conversationId })).expect(200);
+    expect(next.body.messages[1].content).toBe(TICKET_DECLINED_LINE);
+    expect(next.body.messages[1]).not.toHaveProperty("ui");
+    expect(calls()).toBe(1);
+    expect(await Ticket.countDocuments()).toBe(0);
+  });
+
+  it("passes yes and no to the provider with history when the refund offer is no longer the latest message", async () => {
+    const { agent, calls } = await setup((call, input) => {
+      if (call === 1) return '{"outcome":"refund_help"}';
+      if (call === 2) return "Would you like to know about shipping?";
+      expect(input.messages).toContainEqual({ role: "assistant", content: REFUND_OFFER_LINE });
+      expect(input.messages).toContainEqual({ role: "assistant", content: "Would you like to know about shipping?" });
+      return "I can help with shipping.";
+    });
+    const first = await agent.post("/chat/send").send(send("Where is my refund?")).expect(200);
+    const { conversationId } = first.body;
+    await agent.post("/chat/send").send(send("Let's talk about shipping instead", { conversationId })).expect(200);
+    for (const answer of ["yes", "no"]) {
+      const next = await agent.post("/chat/send").send(send(answer, { conversationId })).expect(200);
+      expect(next.body.messages[1].content).toBe("I can help with shipping.");
+      expect(next.body.messages[1]).not.toHaveProperty("ui");
+    }
+    expect(calls()).toBe(4);
+  });
+
+  it("applies only one decision when two requests answer the same saved offer", async () => {
+    const { agent } = await setupRefundOffer("refund_help");
+    const first = await agent.post("/chat/send").send(send("I want my money back")).expect(200);
+    const conversation = await Conversation.findById(first.body.conversationId).orFail();
+    const { promise: bothReady, resolve } = Promise.withResolvers<void>();
+    let ready = 0;
+    const results = await Promise.allSettled(["yes", "no"].map((message) => sendChatMessage({
+      userId: String(conversation.userId),
+      conversationId: String(conversation._id),
+      requestId: randomUUID(),
+      message,
+      config: testConfig,
+      aiProvider: {
+        isConfigured: () => false,
+        async generateReply() { throw new Error("Consent should be handled locally"); },
+      },
+      async checkRateLimit() {
+        if (++ready === 2) resolve();
+        await bothReady;
+      },
+    })));
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")?.reason)
+      .toMatchObject({ statusCode: 409, code: "CONVERSATION_UPDATED" });
+    expect((await Conversation.findById(conversation._id).orFail()).messages).toHaveLength(4);
+    expect(await Ticket.countDocuments()).toBe(0);
+  });
 
   it("asks before showing the form", async () => {
     const { agent } = await setup('{"outcome":"refund_help"}');
@@ -151,7 +225,7 @@ describe("refund tickets", () => {
     expect(await Ticket.countDocuments()).toBe(1);
 
     const history = await agent.get(`/chat/history/${body.conversationId}`).expect(200);
-    expect(history.body.conversation.messages[1].ui.ticket).toEqual(first.body.ticket);
+    expect(history.body.conversation.messages.at(-1).ui.ticket).toEqual(first.body.ticket);
   });
 
   it.each([

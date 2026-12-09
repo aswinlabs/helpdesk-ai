@@ -60,6 +60,8 @@ export function describeError(err: unknown, context?: 'sign-in'): string | null 
       return `You've used your messages for today. Resets in ${formatDailyLimitReset()}.`
     case 'CONVERSATION_FULL':
       return 'This chat is full. Start a new one.'
+    case 'CONVERSATION_UPDATED':
+      return 'This chat changed. Reload it and check the latest message.'
     case 'AI_NOT_CONFIGURED':
       return "The assistant isn't available right now."
     case 'AI_PROVIDER_ERROR':
