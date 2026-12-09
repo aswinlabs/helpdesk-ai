@@ -76,9 +76,7 @@ export default function ChatThread({
           inputRef.current?.focus()
         }}
         onAskProduct={({ name, sku }) => {
-          const question = `Tell me about the ${name} (${sku}).`
-          const draft = inputRef.current?.value
-          fillComposer(draft ? `${draft}\n${question}` : question, edit?.requestId)
+          onSubmit(`Tell me about the ${name} (${sku}).`)
         }}
         empty={
           load.status === 'ready' ? (

@@ -87,6 +87,32 @@ describe('chat & auth UI accessibility and states', () => {
     expect(html).not.toContain('Text version')
   })
 
+  it('formats assistant replies while preserving user text and ignoring model-generated HTML', () => {
+    const html = renderToStaticMarkup(
+      <MessageList
+        messages={[
+          { id: 'm1', role: 'user', content: '**Show me the daypack**', createdAt: '2026-01-01' },
+          {
+            id: 'm2', role: 'assistant', createdAt: '2026-01-01',
+            content: '**Summit Daypack 20L (NS-1001)**\n- Price: $49.00 USD\n– Colors: black, olive\n\n<img src="https://example.com/image.png">',
+          },
+        ]}
+        pending={null}
+        slow={false}
+        session={session}
+        email="a@example.com"
+        onCategory={vi.fn()}
+        onAskProduct={vi.fn()}
+        empty={null}
+      />,
+    )
+
+    expect(html).toContain('**Show me the daypack**')
+    expect(html).toContain('<p><strong>Summit Daypack 20L (NS-1001)</strong></p>')
+    expect(html).toMatch(/<ul>\s*<li>Price: \$49\.00 USD<\/li>\s*<li>Colors: black, olive<\/li>\s*<\/ul>/)
+    expect(html).not.toContain('example.com/image.png')
+  })
+
   it('offers refund help, and shows the ticket once one is saved', () => {
     const render = (ticketId?: string) => renderToStaticMarkup(
       <MessageList
