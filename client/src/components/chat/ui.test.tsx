@@ -230,11 +230,20 @@ describe('chat & auth UI accessibility and states', () => {
   it('renders SessionSkeleton as a skeleton initially and switches to a spinner when waking up', () => {
     const initialHtml = renderToStaticMarkup(<SessionSkeleton pathname="/login" wakingUp={false} />)
     expect(initialHtml).toContain('Checking your session…')
-    expect(initialHtml).not.toContain('Waking up the server…')
+    expect(initialHtml).not.toContain('Still connecting…')
 
     const wakingHtml = renderToStaticMarkup(<SessionSkeleton pathname="/" wakingUp={true} />)
     expect(wakingHtml).toContain('role="status"')
-    expect(wakingHtml).toContain('Waking up the server…')
+    expect(wakingHtml).toContain('Still connecting…')
+    expect(wakingHtml).toContain('This can take up to a minute.')
     expect(wakingHtml).toContain('motion-safe:animate-spin')
+  })
+
+  it('shows a visible session status without starter prompts on new chat', () => {
+    const html = renderToStaticMarkup(<SessionSkeleton pathname="/" wakingUp={false} />)
+
+    expect(html).toMatch(/<p role="status" class="(?![^"]*\bsr-only\b)[^"]*">Checking your session…<\/p>/)
+    expect(html).not.toContain('I need a refund')
+    expect(html).not.toContain('What is the return window?')
   })
 })

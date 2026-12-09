@@ -3,11 +3,10 @@ import { AuthFormSkeleton, AuthPage } from './auth'
 import Brand from './chat/Brand'
 import { ConversationSkeleton } from './chat/ChatSkeletons'
 import { ComposerSkeleton } from './chat/Composer'
-import { EmptyChatSkeleton } from './chat/EmptyChat'
 import { SidebarSkeleton } from './chat/Sidebar'
 import { Skeleton } from './ui'
 
-const status = <p role="status" className="sr-only">Checking your session…</p>
+const checkingSession = 'Checking your session…'
 
 /** Stands in for the page at this path until we know who is signed in. */
 export default function SessionSkeleton({ pathname, wakingUp }: { pathname: string; wakingUp: boolean }) {
@@ -21,8 +20,8 @@ export default function SessionSkeleton({ pathname, wakingUp }: { pathname: stri
             className="size-9 rounded-full border-2 border-white/15 border-t-accent-light motion-safe:animate-spin"
           />
           <div className="space-y-1">
-            <p className="text-base font-medium text-white">Waking up the server…</p>
-            <p className="text-sm text-slate-300">Free-tier cold starts can take up to a minute.</p>
+            <p className="text-base font-medium text-white">Still connecting…</p>
+            <p className="text-sm text-slate-300">This can take up to a minute.</p>
           </div>
         </div>
       </AuthPage>
@@ -32,7 +31,7 @@ export default function SessionSkeleton({ pathname, wakingUp }: { pathname: stri
   if (pathname === '/login' || pathname === '/signup') {
     return (
       <AuthPage>
-        {status}
+        <p role="status" className="sr-only">{checkingSession}</p>
         <AuthFormSkeleton signup={pathname === '/signup'} wakingUp={false} />
       </AuthPage>
     )
@@ -43,7 +42,6 @@ export default function SessionSkeleton({ pathname, wakingUp }: { pathname: stri
 
   return (
     <div className="flex h-dvh overflow-hidden text-slate-100 scheme-dark">
-      {status}
       {hadChats && <SidebarSkeleton />}
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -56,7 +54,10 @@ export default function SessionSkeleton({ pathname, wakingUp }: { pathname: stri
         {/* Anchored to the bottom like the message list, for short screens. */}
         <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden">
           <div className="mx-auto flex min-h-full w-full max-w-[700px] shrink-0 flex-col justify-end px-4 py-4">
-            {conversation ? <ConversationSkeleton /> : <EmptyChatSkeleton />}
+            <p role="status" className={conversation ? 'sr-only' : 'my-auto text-center text-sm text-slate-200'}>
+              {checkingSession}
+            </p>
+            {conversation && <ConversationSkeleton />}
           </div>
         </div>
 
