@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import Markdown from 'react-markdown'
 import type { ChatMessage, Product } from '../../api'
 import type { ChatSession, PendingMessage } from '../../hooks/useChat'
 import { PillButton } from '../ui'
@@ -6,6 +7,7 @@ import { CategoryChoices, ProductCards } from './ProductCards'
 import RefundCard from './RefundCard'
 
 const NEAR_BOTTOM_PX = 80
+const replyElements = ['p', 'strong', 'em', 'ul', 'ol', 'li', 'br']
 
 const fadeIn =
   'motion-safe:transition-[opacity,translate] motion-safe:duration-300 motion-safe:ease-out motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0'
@@ -20,7 +22,13 @@ function Bubble({ role, children }: { role: ChatMessage['role']; children: strin
       className={`max-w-[85%] rounded-3xl px-5 py-3 text-[0.9375rem] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] ${look} ${fadeIn}`}
     >
       <span className="sr-only">{role === 'user' ? 'You: ' : 'Assistant: '}</span>
-      {children}
+      {role === 'user' ? children : (
+        <div className="space-y-2 whitespace-normal [&_li]:whitespace-pre-line [&_ol]:list-decimal [&_ol]:ps-5 [&_p]:whitespace-pre-line [&_ul]:list-disc [&_ul]:ps-5">
+          <Markdown allowedElements={replyElements} skipHtml unwrapDisallowed>
+            {children.replace(/^( {0,3})[–—•][ \t]+/gm, '$1- ')}
+          </Markdown>
+        </div>
+      )}
     </div>
   )
 }
